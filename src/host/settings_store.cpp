@@ -143,6 +143,7 @@ Preferences read_settings(const std::filesystem::path& path) {
     value.codex_interval = read("Providers", "CodexInterval", value.codex_interval);
     value.claude_interval = read("Providers", "ClaudeInterval", value.claude_interval);
     value.usage_api = read("UsageApi", "Enabled", value.usage_api) != 0;
+    value.record_history = read("UsageHistory", "Enabled", value.record_history) != 0;
     value.check_updates = read("Updates", "Check", value.check_updates) != 0;
     value.install_updates = read("Updates", "Install", value.install_updates) != 0;
     value.normalize();
@@ -174,6 +175,7 @@ bool write_settings(const std::filesystem::path& path, Preferences value) {
         file << "[Providers]\nCodex=" << value.codex_enabled << "\nClaude=" << value.claude_enabled
              << "\nCodexInterval=" << value.codex_interval << "\nClaudeInterval=" << value.claude_interval
              << "\n[UsageApi]\nEnabled=" << value.usage_api
+             << "\n[UsageHistory]\nEnabled=" << value.record_history
              << "\n[Updates]\nCheck=" << value.check_updates << "\nInstall=" << value.install_updates << '\n';
         file.close();
         saved = file.good() && replace_file(temporary, path);

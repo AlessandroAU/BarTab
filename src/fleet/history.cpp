@@ -1,8 +1,11 @@
 #include "fleet/history.hpp"
 #ifdef _WIN32
 #include <winsqlite/winsqlite3.h>
+#include <windows.h>
+#include <sddl.h>
 #else
 #include <sqlite3.h>
+#include <unistd.h>
 #endif
 #include <cstdlib>
 #include <memory>
@@ -63,6 +66,26 @@ class Statement {
 };
 } // namespace
 
+std::string current_user_id() {
+#ifdef _WIN32
+    HANDLE token{};
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        throw std::runtime_error("Cannot identify the signed-in account");
+    std::unique_ptr<void, decltype(&CloseHandle)> handle(token, CloseHandle);
+    DWORD size{};
+    GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+    std::vector<unsigned char> data(size);
+    LPSTR sid{};
+    if (!GetTokenInformation(token, TokenUser, data.data(), size, &size) ||
+        !ConvertSidToStringSidA(reinterpret_cast<TOKEN_USER*>(data.data())->User.Sid, &sid))
+        throw std::runtime_error("Cannot identify the signed-in account");
+    std::unique_ptr<void, decltype(&LocalFree)> buffer(sid, LocalFree);
+    return sid;
+#else
+    return std::to_string(getuid());
+#endif
+}
+
 std::filesystem::path history_path(bool dashboard) {
     const auto filename = dashboard ? "fleet-history.sqlite3" : "usage-history.sqlite3";
 #ifdef _WIN32
@@ -111,6 +134,69 @@ Database::~Database() {
     sqlite3_close(db_);
 }
 
+LocalHistory read_local_history(const std::filesystem::path& path, const std::string& user, int days,
+                                std::int64_t now) {
+    LocalHistory report;
+    report.days = days;
+    try {
+        report.path = std::filesystem::absolute(path).u8string();
+        if (!std::filesystem::exists(path)) {
+            report.bytes = 0;
+            return report;
+        }
+        const auto main_size = std::filesystem::file_size(path);
+        auto wal = path;
+        wal += "-wal";
+        std::error_code ec;
+        const auto wal_size = std::filesystem::file_size(wal, ec);
+        if (ec && ec != std::errc::no_such_file_or_directory)
+            throw std::system_error(ec);
+        report.bytes = main_size + (ec ? 0 : wal_size);
+        sqlite3* raw{};
+        const auto opened = sqlite3_open_v2(path.u8string().c_str(), &raw, SQLITE_OPEN_READONLY, nullptr);
+        std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
+        check(raw, opened);
+        sqlite3_busy_timeout(raw, 1000);
+        if (days != 1 && days != 7 && days != 30)
+            throw std::runtime_error("Unknown history period");
+        std::string sql = "SELECT provider,window,(sampled_at-?2)/?4,MIN(remaining_percent),"
+                          "MAX(remaining_percent),COUNT(*),MAX(sampled_at) FROM ("
+                          "SELECT provider,window,sampled_at,remaining_percent FROM journal "
+                          "WHERE user_id=?1 AND sampled_at BETWEEN ?2 AND ?3";
+        Statement tables(raw, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='private_readings'");
+        if (tables.row())
+            sql += " UNION ALL SELECT provider,window,sampled_at,remaining_percent FROM private_readings p "
+                   "WHERE user_id=?1 AND sampled_at BETWEEN ?2 AND ?3 AND NOT EXISTS "
+                   "(SELECT 1 FROM journal j WHERE j.user_id=p.user_id AND j.provider=p.provider "
+                   "AND j.window=p.window AND j.sampled_at=p.sampled_at)";
+        sql += ") GROUP BY 1,2,3 ORDER BY 1,2,3";
+        Statement q(raw, sql.c_str());
+        q.bind(1, user);
+        q.bind(2, now - days * 86400 + 1);
+        q.bind(3, now);
+        q.bind(4, days * 3600);
+        while (q.row()) {
+            const auto provider = q.text(0), window = q.text(1);
+            if (report.windows.empty() || report.windows.back().provider != provider ||
+                report.windows.back().window != window) {
+                report.windows.emplace_back();
+                report.windows.back().provider = provider;
+                report.windows.back().window = window;
+            }
+            auto& w = report.windows.back();
+            const int low = static_cast<int>(q.number(3));
+            w.lows.at(static_cast<size_t>(q.number(2))) = low;
+            w.low = std::min(w.low, low);
+            w.high = std::max(w.high, static_cast<int>(q.number(4)));
+            w.samples += q.number(5);
+            w.last_at = std::max(w.last_at, q.number(6));
+        }
+    } catch (const std::exception& e) {
+        report.error = e.what();
+    }
+    return report;
+}
+
 namespace {
 class Transaction {
   public:
@@ -140,18 +226,24 @@ AgentHistory::AgentHistory(const std::filesystem::path& path) : Database(path) {
          "provider TEXT NOT NULL, window TEXT NOT NULL, sampled_at INTEGER NOT NULL,"
          "remaining_percent INTEGER NOT NULL, resets_at INTEGER,"
          "UNIQUE(user_id,provider,window,sampled_at));"
-         "CREATE INDEX IF NOT EXISTS journal_user_seq ON journal(user_id,seq)");
+         "CREATE INDEX IF NOT EXISTS journal_user_seq ON journal(user_id,seq);"
+         "CREATE INDEX IF NOT EXISTS journal_user_time ON journal(user_id,sampled_at);"
+         "CREATE TABLE IF NOT EXISTS private_readings(user_id TEXT NOT NULL, provider TEXT NOT NULL,"
+         "window TEXT NOT NULL, sampled_at INTEGER NOT NULL, remaining_percent INTEGER NOT NULL,"
+         "resets_at INTEGER, PRIMARY KEY(user_id,sampled_at,provider,window)) WITHOUT ROWID");
     Statement q(db_, "SELECT source FROM identity WHERE id=1");
     if (!q.row())
         throw std::runtime_error("Missing history identity");
     source = q.text(0);
 }
-std::int64_t AgentHistory::record(const std::string& user, const nlohmann::json& providers) {
+std::int64_t AgentHistory::record(const std::string& user, const nlohmann::json& providers, bool shared) {
     std::lock_guard lock(mutex_);
     Transaction tx(db_);
-    Statement save(db_, "INSERT INTO journal(user_id,provider,window,sampled_at,remaining_percent,resets_at) "
-                        "SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT EXISTS (SELECT 1 FROM journal "
-                        "WHERE user_id=?1 AND provider=?2 AND window=?3 AND sampled_at=?4)");
+    Statement save(
+        db_, shared ? "INSERT INTO journal(user_id,provider,window,sampled_at,remaining_percent,resets_at) "
+                      "SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT EXISTS (SELECT 1 FROM journal "
+                      "WHERE user_id=?1 AND provider=?2 AND window=?3 AND sampled_at=?4)"
+                    : "INSERT OR IGNORE INTO private_readings VALUES(?,?,?,?,?,?)");
     for (const auto& p : providers.items()) {
         if (p.value().at("status") != "ok")
             continue;

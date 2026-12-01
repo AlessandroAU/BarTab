@@ -8,18 +8,20 @@ Enabled widgets on a machine share one listener. When the hosting widget exits o
 
 ## Usage history and analytics
 
-With the Usage API enabled, the host on each machine records fresh Codex and Claude allowance readings in SQLite, even while the dashboard is closed or disconnected. Each reading includes the OS user ID, provider, window, provider timestamp, percentage remaining and any known reset time. Heartbeats reuse the same reading. Recording starts with the first reading received after the upgrade.
+In the desktop widget, open **Settings > Usage history** to view Codex and Claude readings for your account over 24 hours, 7 days or 30 days. The page shows the local SQLite file path and its current size, including the write-ahead log. **Record usage history** defaults to on. Switch it off to pause collection and keep your saved history readable. Save keeps the setting across restarts. For managed settings, set `Enabled=0` under `[UsageHistory]`.
+
+The widget records while the dashboard is closed or disconnected. With LAN sharing off, new readings go into the private part of the local archive and are excluded from history sync. Each reading includes the OS user ID, provider, window, provider timestamp, percentage remaining and any known reset time. Heartbeats reuse the same reading. Recording starts with the first reading received after the upgrade.
 
 Open **History** in the dashboard, choose a machine, account and allowance window, then select the last 24 hours, 7 days or 30 days. Each bar shows the lowest and highest remaining allowance observed in that interval. Empty intervals indicate gaps in collection. Expand **Readings by interval** for exact percentages and sample counts. All analytics run against the dashboard's local copy, including for offline machines.
 
 | Database | Filename | Optional path override |
 | --- | --- | --- |
-| Machine Usage API host | `usage-history.sqlite3` | `BARTAB_AGENT_HISTORY` |
+| Widget or machine Usage API host | `usage-history.sqlite3` | `BARTAB_AGENT_HISTORY` |
 | Dashboard | `fleet-history.sqlite3` | `BARTAB_DASHBOARD_HISTORY` |
 
 The default directory is `%LOCALAPPDATA%\BarTab` on Windows and `$XDG_STATE_HOME/bartab` on Linux (normally `~/.local/state/bartab`). Overrides are filenames. Both databases retain raw samples across restarts without automatic expiry. The agent database belongs to the OS account running the API host. On multi-user machines, run the standalone host under a consistent account for one continuous machine archive. Each dashboard maintains its own copy.
 
-The dashboard discovers the database identity and each participating user's high-water mark through `/v1/usage`. It fetches missing rows using `GET /v1/users/<id>/history?after=<sequence>` in pages of up to 256. It commits each page and its cursor together. Disabling the Usage API withdraws that account from history requests and stops new recording for it. Previously synced readings stay in the dashboard. Older agents still appear in the live fleet table. Upgrade the widget or standalone host on each machine to enable recording, and upgrade the dashboard to enable sync.
+The dashboard discovers the database identity and each participating user's high-water mark through `/v1/usage`. It fetches missing rows using `GET /v1/users/<id>/history?after=<sequence>` in pages of up to 256. It commits each page and its cursor together. Disabling the Usage API withdraws that account from LAN history requests. The independent recording switch controls local collection. Previously synced readings stay in the dashboard. Older agents still appear in the live fleet table. Upgrade a separately installed Usage API host before using the recording switch, so it understands the per-user recording preference. Upgrade the widget or standalone host on each machine to enable recording, and upgrade the dashboard to enable sync.
 
 For custom analytics, query the dashboard SQLite database directly or use `GET /api/history/series` followed by `GET /api/history/trend?series=<id>&days=7`. The database contains the full recorded history. The HTTP trend endpoint returns 24 intervals for the requested 1, 7 or 30 days.
 

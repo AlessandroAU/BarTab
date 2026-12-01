@@ -2,6 +2,8 @@
 #include "host/service_discovery.hpp"
 #include "host/usage_api.hpp"
 #include "core/mock_provider.hpp"
+#include "core/history.hpp"
+#include <future>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -93,6 +95,7 @@ class ProviderSession {
     };
     // Takes whatever the readers published since the last call.
     Update poll(std::int64_t now = std::time(nullptr));
+    std::optional<LocalHistory> poll_history(int days);
     const std::shared_ptr<MockProviders>& mock() const {
         return mock_;
     }
@@ -102,6 +105,10 @@ class ProviderSession {
     std::shared_ptr<MockProviders> mock_;
     bool demo_, allow_usage_api_;
     bool usage_api_initialized_{};
+    bool share_{}, record_{};
+    std::future<LocalHistory> history_read_;
+    std::chrono::steady_clock::time_point next_history_read_{};
+    int history_days_{};
     PowerMode power_{PowerMode::Normal};
     void update_usage_api();
     std::unique_ptr<UsageApiSession> usage_api_;

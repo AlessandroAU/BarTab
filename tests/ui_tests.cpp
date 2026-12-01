@@ -911,6 +911,23 @@ int main() {
         click_in(settings, live, "NavGeneral");
         check(settings.preferences().usage_api && click_in(settings, live, "UsageApi").changed &&
                   !settings.preferences().usage_api, "General settings can turn off the default Usage API");
+        click_in(settings, live, "NavHistory");
+        usage::LocalHistory history;
+        history.days = 1;
+        history.path = "/home/alice/.local/state/bartab/usage-history.sqlite3";
+        history.bytes = 8192;
+        history.windows.emplace_back();
+        history.windows.back().provider = "codex";
+        history.windows.back().window = "Weekly";
+        settings.set_history(std::move(history));
+        actual = settings.frame(live, neutral(), usage::ui::settings_width, usage::ui::settings_height);
+        check(contains(actual.commands, "Codex / Weekly") &&
+                  contains(actual.commands, "Size on disk: 8 KiB (including write-ahead log)"),
+              "Native history page shows recorded windows and storage size");
+        check(settings.preferences().record_history && click_in(settings, live, "RecordHistory").changed &&
+                  !settings.preferences().record_history && !settings.preferences().usage_api,
+              "History recording is independent of LAN sharing");
+        click_in(settings, live, "NavGeneral");
         check(settings.bounds("BoldSettings").width > 0 && settings.bounds("TimeFormat").width > 0,
               "The general page holds the settings window's weight and the time format");
         {

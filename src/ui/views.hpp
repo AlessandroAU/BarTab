@@ -1,6 +1,7 @@
 #pragma once
 #include "core/update.hpp"
 #include "core/usage.hpp"
+#include "core/history.hpp"
 #include <clay.h>
 #include <clay-widgets/widgets.h>
 #include <memory>
@@ -21,7 +22,7 @@ Clay_Dimensions hover_size(const Usage& data, int text_scale);
 
 enum class Surface { Widget, Details, Hover, Settings, Menu };
 // The settings panel's sidebar pages, in sidebar order.
-enum class SettingsPage : int32_t { Taskbar, Hover, Providers, General };
+enum class SettingsPage : int32_t { Taskbar, Hover, Providers, General, History };
 // The settings window's size in DIPs; the tallest page, Providers, fits without scrolling.
 inline constexpr int settings_width = 860, settings_height = 600;
 // The host registers the Windows UI font's regular and bold faces under these
@@ -180,6 +181,12 @@ class View {
     SettingsPage settings_page() const {
         return static_cast<SettingsPage>(settings_page_);
     }
+    int history_days() const {
+        return history_period_ == 0 ? 1 : history_period_ == 1 ? 7 : 30;
+    }
+    void set_history(LocalHistory value) {
+        history_ = std::move(value);
+    }
     void invalidate_measurements();
     ClayWidgets_Cursor cursor() const;
 
@@ -217,6 +224,8 @@ class View {
     bool system_light_{};
     bool connection_open_[2]{};
     int32_t settings_page_{};
+    int32_t history_period_{};
+    LocalHistory history_;
     Color system_accent_{0, 120, 212};
     bool light_theme() const;
     // The hover card scales with its own preference; the taskbar uses the general one.
@@ -251,6 +260,7 @@ class View {
     void providers_settings(const Usage& data, Frame& result, std::int64_t now);
     void context_menu(Frame& result);
     void general_settings(Frame& result);
+    void history_settings(Frame& result);
     void update_settings(Frame& result);
     void wrapped_text(const std::string& value, uint16_t size, Clay_Color tint);
     Clay_Color accent_color() const;

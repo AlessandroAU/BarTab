@@ -89,6 +89,7 @@ int main() {
         saved.check_updates = false;
         saved.install_updates = true;
         saved.usage_api = false;
+        saved.record_history = false;
         check(write_settings(path, saved), "Save creates parent directories");
         check(read_settings(path) == saved,
               "Every preference survives a round trip, including custom intervals");

@@ -40,10 +40,13 @@ Json provider(const AccountUsage& account, bool enabled, int interval, bool paus
 }
 } // namespace
 
-std::string usage_snapshot(const Usage& usage, int codex_interval, int claude_interval, bool paused) {
+std::string usage_snapshot(const Usage& usage, int codex_interval, int claude_interval, bool paused,
+                           bool record_history) {
     Json providers{{"codex", provider(usage.codex, usage.codex_enabled, codex_interval, paused)},
                    {"claude", provider(usage.claude, usage.claude_enabled, claude_interval, paused)}};
     const auto& codex = usage.codex;
+    if (!record_history)
+        providers["record_history"] = false;
     if (usage.codex_enabled && codex.installed && codex.updated && !codex.windows.empty() &&
         (codex.available_resets || codex.reset_credits)) {
         auto& summary = providers["codex_resets"] = Json::object();

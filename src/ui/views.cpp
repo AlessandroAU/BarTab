@@ -298,6 +298,78 @@ void View::hover_settings(Frame& result) {
                  settings_help, {166, 187, 208, 255});
     ClayWidgets_EndScrollPanel(widgets_.get(), CLAY_ID("HoverScroll"));
 }
+void View::history_settings(Frame& result) {
+    const Clay_Color muted{166, 187, 208, 255};
+    begin_settings_page("Usage history", "HistoryScroll");
+    result.changed = setting_toggle("RecordHistory", "Record usage history", preferences_.record_history) ||
+                     result.changed;
+    if (!preferences_.record_history)
+        wrapped_text("Recording is off. Saved readings remain available.", settings_help, muted);
+    settings_section("Database", true);
+    if (!history_.path.empty()) {
+        // A path may have no whitespace for Clay to wrap at.
+        for (size_t start = 0; start < history_.path.size();) {
+            auto end = std::min(start + 52, history_.path.size());
+            while (end < history_.path.size() &&
+                   (static_cast<unsigned char>(history_.path[end]) & 0xc0) == 0x80)
+                ++end;
+            wrapped_text(history_.path.substr(start, end - start), settings_help, muted);
+            start = end;
+        }
+        if (history_.bytes) {
+            const auto bytes = *history_.bytes;
+            const auto size = bytes >= 1048576 ? std::to_string(bytes / 1048576) + " MiB"
+                              : bytes >= 1024  ? std::to_string(bytes / 1024) + " KiB"
+                                               : std::to_string(bytes) + " B";
+            wrapped_text("Size on disk: " + size + " (including write-ahead log)", settings_help, muted);
+        }
+    }
+    settings_section("Allowance remaining", true);
+    CLAY_AUTO_ID (fixed_cell(200)) {
+        Clay_String periods[] = {CLAY_STRING("Last 24 hours"), CLAY_STRING("Last 7 days"),
+                                 CLAY_STRING("Last 30 days")};
+        ClayWidgets_Combo(widgets_.get(), CLAY_ID("HistoryPeriod"), CLAY_STRING(""), periods, 3,
+                          &history_period_);
+    }
+    if (history_.days != history_days())
+        wrapped_text("Loading history...", settings_help, muted);
+    else if (!history_.error.empty())
+        wrapped_text(history_.error, settings_help, {240, 180, 90, 255});
+    else if (history_.windows.empty())
+        wrapped_text("No readings for this account in this period.", settings_help, muted);
+    else {
+        wrapped_text("Bars show the lowest remaining allowance from oldest to newest. Gaps have no readings.",
+                     settings_help, muted);
+        for (const auto& series : history_.windows) {
+            const char* provider = series.provider == "codex" ? "Codex" : "Claude";
+            settings_section(label(std::string(provider) + " / " + series.window), false);
+            auto chart = column(0, 2);
+            chart.layout.layoutDirection = CLAY_LEFT_TO_RIGHT;
+            chart.layout.sizing.height = CLAY_SIZING_FIXED(30);
+            CLAY_AUTO_ID (chart) {
+                for (const auto& low : series.lows) {
+                    auto slot = column(0, 0);
+                    slot.layout.sizing.height = CLAY_SIZING_GROW(0);
+                    slot.layout.childAlignment.y = CLAY_ALIGN_Y_BOTTOM;
+                    CLAY_AUTO_ID (slot) {
+                        if (low) {
+                            auto bar = column(0, 0);
+                            bar.layout.sizing.height = CLAY_SIZING_FIXED(1.f + *low * .29f);
+                            bar.backgroundColor = provider_color(provider);
+                            CLAY_AUTO_ID (bar) {
+                            }
+                        }
+                    }
+                }
+            }
+            wrapped_text("Low " + std::to_string(series.low) + "%   High " + std::to_string(series.high) +
+                             "%   Samples " + std::to_string(series.samples) + "   Last reading " +
+                             date(series.last_at),
+                         settings_help, muted);
+        }
+    }
+    ClayWidgets_EndScrollPanel(widgets_.get(), CLAY_ID("HistoryScroll"));
+}
 void View::general_settings(Frame& result) {
     auto& a = preferences_.appearance;
     begin_settings_page("General", "GeneralScroll");
@@ -589,6 +661,7 @@ void View::settings_panel(const Usage& data, Frame& result, ClayWidgets_Input in
                 } pages[] = {{"NavTaskbar", features_.taskbar ? "Taskbar" : "Widget", SettingsPage::Taskbar},
                              {"NavHover", "Hover card", SettingsPage::Hover},
                              {"NavProviders", "Providers", SettingsPage::Providers},
+                             {"NavHistory", "Usage history", SettingsPage::History},
                              {"NavGeneral", "General", SettingsPage::General}};
                 for (const auto& entry : pages)
                     ClayWidgets_TabEx(widgets_.get(), id(entry.id), string(entry.title),
@@ -610,6 +683,9 @@ void View::settings_panel(const Usage& data, Frame& result, ClayWidgets_Input in
                     break;
                 case SettingsPage::General:
                     general_settings(result);
+                    break;
+                case SettingsPage::History:
+                    history_settings(result);
                     break;
                 }
             }

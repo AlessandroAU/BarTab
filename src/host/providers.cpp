@@ -2,6 +2,9 @@
 #include "host/process_transport.hpp"
 #include "host/platform.hpp"
 #include "host/fleet.hpp"
+#if defined(_WIN32) || defined(__linux__)
+#include "fleet/history.hpp"
+#endif
 #include <exception>
 
 namespace usage::host {
@@ -22,7 +25,8 @@ AccountUsage read_limits(const std::atomic<bool>& stop, const std::filesystem::p
 void ProviderSession::update_usage_api() {
     if (usage_api_)
         usage_api_->update(
-            usage_snapshot(usage_, codex_interval_, claude_interval_, power_ == PowerMode::Away));
+            usage_snapshot(usage_, codex_interval_, claude_interval_, power_ == PowerMode::Away, record_),
+            record_);
 }
 void UsageReader::set_interval(int seconds) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -156,16 +160,19 @@ void ProviderSession::apply(const Preferences& preferences) {
         return;
     codex_interval_ = preferences.codex_interval;
     claude_interval_ = preferences.claude_interval;
-    if (allow_usage_api_ && preferences.usage_api) {
-        if (usage_api_)
-            update_usage_api();
-        else
+    if (allow_usage_api_) {
+        if (share_ != preferences.usage_api || (!preferences.usage_api && !preferences.record_history))
+            usage_api_.reset();
+        share_ = preferences.usage_api;
+        record_ = preferences.record_history;
+        if (!share_ && !usage_api_initialized_)
+            send_usage_message(fleet::withdraw_message);
+        if (!usage_api_ && (share_ || record_))
             usage_api_ = std::make_unique<UsageApiSession>(
-                usage_snapshot(usage_, codex_interval_, claude_interval_, power_ == PowerMode::Away));
-    } else if (allow_usage_api_) {
-        if (!usage_api_initialized_)
-            send_usage_message(fleet::withdraw_message); // A managed host may have cached a previous session.
-        usage_api_.reset();
+                usage_snapshot(usage_, codex_interval_, claude_interval_, power_ == PowerMode::Away, record_),
+                share_, record_);
+        else
+            update_usage_api();
     }
     usage_api_initialized_ = true;
     if (usage_.codex_enabled) {
@@ -209,5 +216,40 @@ ProviderSession::Update ProviderSession::poll(std::int64_t now) {
     result.reset = (codex_changed && !reset_windows(codex_before, usage_.codex, now).empty()) ||
                    (claude_changed && !reset_windows(claude_before, usage_.claude, now).empty());
     return result;
+}
+std::optional<LocalHistory> ProviderSession::poll_history(int days) {
+    using namespace std::chrono_literals;
+    if (history_read_.valid()) {
+        if (history_read_.wait_for(0s) != std::future_status::ready)
+            return {};
+        auto report = history_read_.get();
+        if (report.days == days)
+            return report;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (history_days_ == days && now < next_history_read_)
+        return {};
+    history_days_ = days;
+    next_history_read_ = now + 5s;
+    LocalHistory report;
+    report.days = days;
+#if defined(_WIN32) || defined(__linux__)
+    if (allow_usage_api_) {
+        history_read_ = std::async(std::launch::async, [days] {
+            try {
+                return fleet::read_local_history(fleet::history_path(false), fleet::current_user_id(), days,
+                                                 std::time(nullptr));
+            } catch (const std::exception& e) {
+                LocalHistory failure;
+                failure.days = days;
+                failure.error = e.what();
+                return failure;
+            }
+        });
+        return {};
+    }
+#endif
+    report.error = "History is available in the live widget.";
+    return report;
 }
 } // namespace usage::host

@@ -298,6 +298,13 @@ void App::handle(const x11::Event& event) {
 void App::tick() {
     ++ticks_;
     poll_updates();
+    if (settings_mode_ && popup_ && x_.visible(popup_) &&
+        details_view_.settings_page() == ui::SettingsPage::History) {
+        if (auto report = providers_.poll_history(details_view_.history_days())) {
+            details_view_.set_history(std::move(*report));
+            render_details(details_pointer_);
+        }
+    }
     const auto update = providers_.poll();
     if (update.changed) {
         if (update.reset)

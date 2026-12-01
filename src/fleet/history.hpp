@@ -1,4 +1,5 @@
 #pragma once
+#include "core/history.hpp"
 #include <json.hpp>
 #include <filesystem>
 #include <mutex>
@@ -7,6 +8,9 @@ struct sqlite3;
 
 namespace usage::fleet {
 std::filesystem::path history_path(bool dashboard);
+std::string current_user_id();
+LocalHistory read_local_history(const std::filesystem::path& path, const std::string& user, int days,
+                                std::int64_t now);
 class Database {
   protected:
     explicit Database(const std::filesystem::path& path);
@@ -18,7 +22,7 @@ class AgentHistory : private Database {
   public:
     explicit AgentHistory(const std::filesystem::path& path);
     std::string source;
-    std::int64_t record(const std::string& user, const nlohmann::json& providers);
+    std::int64_t record(const std::string& user, const nlohmann::json& providers, bool shared = true);
     nlohmann::json page(const std::string& user, std::int64_t after);
 };
 class History : private Database {

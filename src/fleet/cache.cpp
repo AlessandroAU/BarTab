@@ -74,10 +74,17 @@ bool Cache::publish(const std::string& id, const std::string& name, std::string_
     // Retain the withdrawal timestamp so an older in-flight publication cannot restore this account.
     const bool withdrawn = packet == withdraw_message;
     Json row{{"user_id", id}, {"last_seen_at", now}};
+    bool record = true;
     if (!withdrawn) {
-        if (!fields(data, {"codex", "claude", "codex_resets"}) || !data.contains("codex") ||
+        if (!fields(data, {"codex", "claude", "codex_resets", "record_history"}) || !data.contains("codex") ||
             !data.contains("claude") || !valid_provider(data["codex"]) || !valid_provider(data["claude"]))
             return false;
+        if (data.contains("record_history")) {
+            if (!data["record_history"].is_boolean())
+                return false;
+            record = data["record_history"];
+            data.erase("record_history");
+        }
         if (data.contains("codex_resets")) {
             if (!valid_resets(data["codex_resets"]))
                 return false;
@@ -92,7 +99,7 @@ bool Cache::publish(const std::string& id, const std::string& name, std::string_
     auto previous = users_.find(id);
     if (previous != users_.end() && previous->second.accepted > accepted)
         return false;
-    if (history_ && !withdrawn) {
+    if (history_ && !withdrawn && record) {
         try {
             // Heartbeats publish the same provider snapshots every five seconds.
             if (previous != users_.end() && previous->second.row.contains("history_seq") &&

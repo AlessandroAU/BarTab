@@ -9,15 +9,16 @@ namespace usage::host {
 // one of the desktops also owns that endpoint until it exits or opts out.
 class UsageApiSession {
   public:
-    explicit UsageApiSession(std::string initial);
+    UsageApiSession(std::string initial, bool share, bool record);
     ~UsageApiSession();
-    void update(std::string snapshot);
+    void update(std::string snapshot, bool record);
 
   private:
     void run();
     std::mutex mutex_;
     std::condition_variable wake_;
     std::string latest_;
+    bool share_, record_;
     bool changed_{true}, stopping_{};
     std::thread worker_;
 };

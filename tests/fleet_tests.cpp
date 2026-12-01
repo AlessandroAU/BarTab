@@ -114,6 +114,51 @@ void history_tests() {
           "replayed pages preserve exact observed range and count");
 }
 
+void local_history_tests() {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("bartab-history-" + std::to_string(Clock::now().time_since_epoch().count()) + ".db");
+    const auto now = std::time(nullptr);
+    const auto user = current_user_id();
+    const auto empty = read_local_history(path, user, 1, now);
+    check(empty.bytes == 0 && empty.windows.empty() && !std::filesystem::exists(path),
+          "Viewing an empty archive does not create a database");
+    {
+        AgentHistory archive(path);
+        Cache host("lab");
+        host.open_history(path);
+        nlohmann::json provider = {{"status", "ok"},
+                                   {"interval_seconds", 60},
+                                   {"last_success_at", now - 86401},
+                                   {"windows", {{{"label", "Weekly"}, {"remaining_percent", 0}}}}};
+        archive.record(user, {{"codex", provider}}, false);
+        provider["last_success_at"] = now;
+        provider["windows"][0]["remaining_percent"] = 42;
+        archive.record(user, {{"codex", provider}}, true);
+        archive.record(user, {{"codex", provider}}, false);
+        archive.record("other", {{"codex", provider}}, false);
+        check(archive.page(user, 0)["rows"].size() == 1, "Private readings stay out of LAN history");
+        provider["last_success_at"] = now - 1;
+        nlohmann::json stopped = {{"record_history", false},
+                                  {"codex", provider},
+                                  {"claude", {{"status", "disabled"}, {"interval_seconds", 60}}}};
+        check(host.publish(user, "", stopped.dump(), Clock::now()) &&
+                  host.read(user)["providers"]["codex"]["status"] == "ok" &&
+                  host.history_page(user, 0)["rows"].size() == 1,
+              "Pausing history keeps live sharing and existing records");
+        const auto day = read_local_history(path, user, 1, now);
+        const auto week = read_local_history(path, user, 7, now);
+        auto wal = path;
+        wal += "-wal";
+        check(day.error.empty() &&
+                  day.bytes == std::filesystem::file_size(path) + std::filesystem::file_size(wal) &&
+                  day.windows.size() == 1 && day.windows[0].samples == 1 && day.windows[0].lows[23] == 42,
+              "Native report measures SQLite files and filters by account and period");
+        check(week.windows.at(0).samples == 2 && week.windows[0].low == 0 && week.windows[0].high == 42,
+              "Public and local-only history merge without duplicates");
+    }
+    std::filesystem::remove(path);
+}
+
 void check_http(Cache& cache, const std::string& id) {
     httplib::Server http;
     configure_http(http, cache);
@@ -204,6 +249,7 @@ int main() {
     try {
         cache_tests();
         history_tests();
+        local_history_tests();
         publisher_test();
         return 0;
     } catch (const std::exception& ex) {
