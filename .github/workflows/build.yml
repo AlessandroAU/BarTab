@@ -27,7 +27,7 @@ jobs:
         shell: cmd
         run: build.bat Release
 
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: BarTabUsageApi-Windows-x64
           path: |
@@ -40,7 +40,7 @@ jobs:
 
       # GitHub wraps the artifact in a ZIP; upload the app directly so nightly
       # downloads contain one executable and its licenses, without a nested ZIP.
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: BarTab-windows-x64
           path: |
@@ -90,7 +90,7 @@ jobs:
       - name: Package the Usage API host and dashboard
         run: tar -czf BarTabUsageApi-linux-x64.tar.gz -C bin BarTabUsageApi BarTabDashboard licenses/cpp-httplib.txt licenses/mdns.txt licenses/nlohmann-json.txt
 
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: BarTabUsageApi-Linux-x64
           path: BarTabUsageApi-linux-x64.tar.gz
@@ -107,7 +107,7 @@ jobs:
           # restores the executable bit itself.
           cp bin/BarTab "$package.bin"
 
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: BarTab-linux-x64
           path: |
@@ -133,7 +133,7 @@ jobs:
           version=$(sed -n 's/^project(BarTab VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match CMake version $version"; exit 1; }
 
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: assets
           merge-multiple: true
