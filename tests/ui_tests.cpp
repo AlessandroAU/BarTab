@@ -21,6 +21,24 @@ ClayWidgets_Input neutral() {
     result.mouseX = result.mouseY = -100;
     return result;
 }
+// Wheels the settings view's `scroll` panel down until `target` lies wholly
+// inside it; false if it never does.
+bool scroll_to_bottom(usage::ui::View& view, usage::Usage& data, const char* scroll, const char* target) {
+    using usage::ui::settings_height;
+    using usage::ui::settings_width;
+    for (int i = 0; i < 20; ++i) {
+        view.frame(data, neutral(), settings_width, settings_height);
+        const auto panel = view.bounds(scroll), item = view.bounds(target);
+        if (item.height > 0 && item.y >= panel.y && item.y + item.height <= panel.y + panel.height)
+            return true;
+        auto wheel = neutral();
+        wheel.mouseX = panel.x + 30;
+        wheel.mouseY = panel.y + 100;
+        wheel.scrollY = -5;
+        view.frame(data, wheel, settings_width, settings_height);
+    }
+    return false;
+}
 bool contains(Clay_RenderCommandArray commands, const std::string& expected) {
     for (int i = 0; i < commands.length; ++i) {
         const auto& command = commands.internalArray[i];
@@ -864,10 +882,20 @@ int main() {
             return view.frame(state, pointer, usage::ui::settings_width, usage::ui::settings_height);
         };
         actual = settings.frame(live, neutral(), usage::ui::settings_width, usage::ui::settings_height);
-        check(settings.settings_page() == usage::ui::SettingsPage::Taskbar &&
+        check(settings.settings_page() == usage::ui::SettingsPage::Appearance &&
                   settings.bounds("TextSizeSlider").width > 0 && settings.bounds("BoldTaskbar").width > 0 &&
-                  settings.bounds("HoverTextSizeSlider").width == 0 && settings.bounds("EnableCodex").width == 0,
-              "Settings open on the taskbar page and show only its controls");
+                  settings.bounds("HoverTextSizeSlider").width > 0 && settings.bounds("BoldSettings").width > 0 &&
+                  settings.bounds("TimeFormat").width > 0 && settings.bounds("ResetAppearance").width > 0 &&
+                  settings.bounds("EnableCodex").width == 0 && settings.bounds("UsageApi").width == 0,
+              "Settings open on the appearance page, which holds every appearance option");
+        {
+            const char* order[] = {"TextSizeSlider", "BarHeight",  "HoverEnabled",   "HoverTextSizeSlider",
+                                   "BoldSettings",   "TimeFormat", "ResetAppearance"};
+            bool ordered = true;
+            for (std::size_t i = 1; i < std::size(order); ++i)
+                ordered = ordered && settings.bounds(order[i - 1]).y < settings.bounds(order[i]).y;
+            check(ordered, "The appearance page runs taskbar, hover card, settings window, time, then reset");
+        }
         {
             usage::ui::View updates(usage::ui::Surface::Settings, measure, nullptr);
             updates.set_settings_page(usage::ui::SettingsPage::General);
@@ -902,12 +930,10 @@ int main() {
         }
         const auto nav = settings.bounds("SettingsNav"), page = settings.bounds("SettingsPage");
         check(nav.width > 0 && nav.x + nav.width <= page.x, "The page list sits beside the page");
-        click_in(settings, live, "NavHover");
-        check(settings.settings_page() == usage::ui::SettingsPage::Hover &&
-                  settings.bounds("HoverTextSizeSlider").width > 0 && settings.bounds("BoldHover").width > 0 &&
-                  settings.bounds("TextSizeSlider").width == 0 &&
-                  settings.bounds("HoverTextSizeSlider").y > settings.bounds("HoverEnabled").y,
-              "The sidebar switches to the hover card page, with its own text size");
+        click_in(settings, live, "NavProviders");
+        check(settings.settings_page() == usage::ui::SettingsPage::Providers &&
+                  settings.bounds("EnableCodex").width > 0 && settings.bounds("TextSizeSlider").width == 0,
+              "The sidebar switches pages");
         click_in(settings, live, "NavGeneral");
         check(settings.preferences().usage_api && click_in(settings, live, "UsageApi").changed &&
                   !settings.preferences().usage_api, "General settings can turn off the default Usage API");
@@ -928,25 +954,17 @@ int main() {
                   !settings.preferences().record_history && !settings.preferences().usage_api,
               "History recording is independent of LAN sharing");
         click_in(settings, live, "NavGeneral");
-        check(settings.bounds("BoldSettings").width > 0 && settings.bounds("TimeFormat").width > 0,
-              "The general page holds the settings window's weight and the time format");
+        check(settings.bounds("BoldSettings").width == 0 && settings.bounds("TimeFormat").width == 0 &&
+                  settings.bounds("UsageApi").width > 0,
+              "The general page leaves appearance options to the appearance page");
         {
-            using usage::ui::SettingsPage;
-            const struct {
-                SettingsPage page;
-                const char* scroll;
-                const char* last;
-            } pages[] = {{SettingsPage::Taskbar, "TaskbarScroll", "BarHeight"},
-                         {SettingsPage::Hover, "HoverScroll", "HoverOpacity"},
-                         {SettingsPage::General, "GeneralScroll", "ResetAll"}};
-            for (const auto& entry : pages) {
-                settings.set_settings_page(entry.page);
-                settings.frame(live, neutral(), usage::ui::settings_width, usage::ui::settings_height);
-                const auto scroll = settings.bounds(entry.scroll), last = settings.bounds(entry.last);
-                check(last.height > 0 && last.y + last.height <= scroll.y + scroll.height,
-                      "Every appearance page fits the default window without scrolling");
-            }
+            const auto scroll = settings.bounds("GeneralScroll"), last = settings.bounds("ResetAll");
+            check(last.height > 0 && last.y + last.height <= scroll.y + scroll.height,
+                  "The general page fits the default window without scrolling");
         }
+        settings.set_settings_page(usage::ui::SettingsPage::Appearance);
+        check(scroll_to_bottom(settings, live, "AppearanceScroll", "ResetAppearance"),
+              "The end of the appearance page scrolls into view");
         settings.set_settings_page(usage::ui::SettingsPage::Providers);
         actual = settings.frame(live, neutral(), usage::ui::settings_width, usage::ui::settings_height);
         check(contains(actual.commands, "Codex usage") && contains(actual.commands, "Claude usage"),
@@ -1061,6 +1079,9 @@ int main() {
         check(settings.bounds("RefreshUsage").y < settings.bounds("ProvidersScroll").y,
               "Refresh sits above usage readings");
 
+        settings.set_settings_page(usage::ui::SettingsPage::Appearance);
+        check(scroll_to_bottom(settings, live, "AppearanceScroll", "ResetAppearance"),
+              "Reset appearance scrolls into view");
         click_config("ResetAppearance");
         check(settings.preferences().appearance == usage::Appearance{} &&
                   settings.preferences().codex_interval == 900,
@@ -1109,7 +1130,7 @@ int main() {
             bold.appearance.bold_hover = false;
             bold.appearance.bold_settings = true;
             settings.set_preferences(bold);
-            settings.set_settings_page(usage::ui::SettingsPage::Taskbar);
+            settings.set_settings_page(usage::ui::SettingsPage::Appearance);
             check(!uses(settings.frame(live, neutral(), usage::ui::settings_width, usage::ui::settings_height), usage::ui::regular_font),
                   "The settings window's bold switch reaches every settings label");
             hover.set_preferences(baseline);

@@ -22,7 +22,7 @@ Clay_Dimensions hover_size(const Usage& data, int text_scale);
 
 enum class Surface { Widget, Details, Hover, Settings, Menu };
 // The settings panel's sidebar pages, in sidebar order.
-enum class SettingsPage : int32_t { Taskbar, Hover, Providers, General, History };
+enum class SettingsPage : int32_t { Appearance, Providers, History, General };
 // The settings window's size in DIPs; the tallest page, Providers, fits without scrolling.
 inline constexpr int settings_width = 860, settings_height = 600;
 // The host registers the Windows UI font's regular and bold faces under these
@@ -255,13 +255,13 @@ class View {
     bool setting_toggle(const char* id, const char* title, bool& value);
     void settings_section(const char* title, bool divider);
     bool begin_settings_page(const char* title, const char* scroll_id, const char* action = nullptr);
-    void taskbar_settings(Frame& result);
-    void hover_settings(Frame& result);
+    void appearance_settings(Frame& result);
     void providers_settings(const Usage& data, Frame& result, std::int64_t now);
     void context_menu(Frame& result);
     void general_settings(Frame& result);
     void history_settings(Frame& result);
-    void update_settings(Frame& result);
+    // Returns whether it drew anything: an updater can be unavailable.
+    bool update_settings(Frame& result, bool divider);
     void wrapped_text(const std::string& value, uint16_t size, Clay_Color tint);
     Clay_Color accent_color() const;
     Clay_Color background_color() const;

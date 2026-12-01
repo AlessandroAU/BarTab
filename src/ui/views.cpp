@@ -245,15 +245,18 @@ bool View::begin_settings_page(const char* title, const char* scroll_id, const c
     ClayWidgets_BeginScrollPanel(widgets_.get(), id(scroll_id), scroll);
     return pressed;
 }
-void View::taskbar_settings(Frame& result) {
+// Everything about how BarTab looks, one surface per section. Edits preview
+// live on the widget and the pinned hover card.
+void View::appearance_settings(Frame& result) {
     auto& a = preferences_.appearance;
-    begin_settings_page(features_.taskbar ? "Taskbar" : "Widget", "TaskbarScroll");
-    settings_section("Text", false);
+    const Clay_Color muted{166, 187, 208, 255};
+    const char* widget = features_.taskbar ? "taskbar" : "widget";
+    begin_settings_page("Appearance", "AppearanceScroll");
+    settings_section(features_.taskbar ? "Taskbar" : "Widget", false);
     result.changed = setting_slider("TextSizeSlider", "Text size", a.text_percent,
                                     preference_limits::text_percent, "%") || result.changed;
     result.changed = setting_toggle("BoldTaskbar", "Bold text", a.bold_taskbar) || result.changed;
     result.changed = setting_toggle("ShowResets", "Show reset dates", a.show_resets) || result.changed;
-    settings_section(features_.taskbar ? "Size and position" : "Size", true);
     result.changed = setting_slider("WidgetWidth", "Widget width", a.widget_width,
                                     preference_limits::widget_width, " px") || result.changed;
     // A floating widget is placed by dragging it, and there is no taskbar per monitor.
@@ -268,35 +271,64 @@ void View::taskbar_settings(Frame& result) {
         result.changed = setting_slider("WidgetHeight", "Widget height", a.widget_height,
                                         preference_limits::widget_height, " px") ||
                          result.changed;
-        wrapped_text(
-            "Drag the widget onto a desktop panel to dock it there; it then takes the panel's height.",
-            settings_help, {166, 187, 208, 255});
     }
     result.changed = setting_slider("BarHeight", "Bar thickness", a.bar_height, preference_limits::bar_height,
                                     " px") || result.changed;
     // A taskbar is the widget's background; a floating widget draws its own.
-    if (!features_.taskbar) {
-        settings_section("Background", true);
-        result.changed = setting_slider("WidgetOpacity", "Opacity", a.widget_opacity,
+    if (!features_.taskbar)
+        result.changed = setting_slider("WidgetOpacity", "Background opacity", a.widget_opacity,
                                         preference_limits::widget_opacity, "%") ||
                          result.changed;
-    }
-    ClayWidgets_EndScrollPanel(widgets_.get(), CLAY_ID("TaskbarScroll"));
-}
-void View::hover_settings(Frame& result) {
-    auto& a = preferences_.appearance;
-    begin_settings_page("Hover card", "HoverScroll");
+    wrapped_text(features_.taskbar
+                     ? "Drag the widget along the taskbar to move it, or drag its left or right edge to resize it."
+                     : "Drag the widget to move it, or drag an edge to resize it. Dropped onto a desktop panel, "
+                       "it docks there and takes the panel's height.",
+                 settings_help, muted);
+    settings_section("Hover card", true);
     result.changed = setting_toggle("HoverEnabled", "Show hover card", a.hover_enabled) || result.changed;
-    settings_section("Appearance", true);
     result.changed = setting_slider("HoverTextSizeSlider", "Text size", a.hover_text_percent,
                                     preference_limits::text_percent, "%") || result.changed;
     result.changed = setting_toggle("BoldHover", "Bold text", a.bold_hover) || result.changed;
     result.changed = setting_slider("HoverOpacity", "Opacity", a.hover_opacity,
                                     preference_limits::hover_opacity, "%") || result.changed;
-    wrapped_text(std::string("While settings are open the hover card stays pinned beside the ") +
-                     (features_.taskbar ? "taskbar" : "widget") + ", so these changes preview live.",
-                 settings_help, {166, 187, 208, 255});
-    ClayWidgets_EndScrollPanel(widgets_.get(), CLAY_ID("HoverScroll"));
+    wrapped_text(std::string("While settings are open the hover card stays pinned beside the ") + widget +
+                     ", so these changes preview live.",
+                 settings_help, muted);
+    settings_section("Settings window", true);
+    result.changed = setting_toggle("BoldSettings", "Bold text", a.bold_settings) || result.changed;
+    settings_section("Time", true);
+    CLAY_AUTO_ID (setting_row()) {
+        CLAY_AUTO_ID (fixed_cell(settings_label_width)) {
+            text("Time format", settings_body, {236, 243, 250, 255});
+        }
+        Clay_ElementDeclaration spacer{};
+        spacer.layout.sizing.width = CLAY_SIZING_GROW(0);
+        CLAY_AUTO_ID (spacer) {}
+        CLAY_AUTO_ID (fixed_cell(200)) {
+            Clay_String time_formats[] = {CLAY_STRING("24-hour"), CLAY_STRING("12-hour (AM/PM)")};
+            int32_t time_format = a.twelve_hour_time ? 1 : 0;
+            if (ClayWidgets_Combo(widgets_.get(), CLAY_ID("TimeFormat"), CLAY_STRING(""), time_formats, 2,
+                                  &time_format)) {
+                a.twelve_hour_time = time_format == 1;
+                result.changed = true;
+            }
+        }
+    }
+    wrapped_text(std::string("Reset times on the ") + widget +
+                     ", the hover card and here use this format. Colors, accent and font family follow " +
+                     features_.system_name + " settings.",
+                 settings_help, muted);
+    settings_section("Reset", true);
+    CLAY_AUTO_ID (setting_row()) {
+        if (ClayWidgets_Button(widgets_.get(), CLAY_ID("ResetAppearance"), CLAY_STRING("Reset appearance"))) {
+            preferences_.appearance = Appearance{};
+            result.changed = true;
+        }
+    }
+    wrapped_text("Restores every option on this page, and each provider's bar choices, to its default. "
+                 "Save keeps the reset; Cancel undoes it.",
+                 settings_help, muted);
+    ClayWidgets_EndScrollPanel(widgets_.get(), CLAY_ID("AppearanceScroll"));
 }
 void View::history_settings(Frame& result) {
     const Clay_Color muted{166, 187, 208, 255};
@@ -371,34 +403,8 @@ void View::history_settings(Frame& result) {
     ClayWidgets_EndScrollPanel(widgets_.get(), CLAY_ID("HistoryScroll"));
 }
 void View::general_settings(Frame& result) {
-    auto& a = preferences_.appearance;
     begin_settings_page("General", "GeneralScroll");
-    settings_section("Settings window", false);
-    result.changed = setting_toggle("BoldSettings", "Bold text", a.bold_settings) || result.changed;
-    settings_section("Time", true);
-    CLAY_AUTO_ID (setting_row()) {
-        CLAY_AUTO_ID (fixed_cell(settings_label_width)) {
-            text("Time format", settings_body, {236, 243, 250, 255});
-        }
-        Clay_ElementDeclaration spacer{};
-        spacer.layout.sizing.width = CLAY_SIZING_GROW(0);
-        CLAY_AUTO_ID (spacer) {}
-        CLAY_AUTO_ID (fixed_cell(200)) {
-            Clay_String time_formats[] = {CLAY_STRING("24-hour"), CLAY_STRING("12-hour (AM/PM)")};
-            int32_t time_format = a.twelve_hour_time ? 1 : 0;
-            if (ClayWidgets_Combo(widgets_.get(), CLAY_ID("TimeFormat"), CLAY_STRING(""), time_formats, 2,
-                                  &time_format)) {
-                a.twelve_hour_time = time_format == 1;
-                result.changed = true;
-            }
-        }
-    }
-    wrapped_text(std::string("Reset times on the ") + (features_.taskbar ? "taskbar" : "widget") +
-                     ", the hover card and here use this format. Colors, accent and font family follow " +
-                     features_.system_name + " settings.",
-                 settings_help, {166, 187, 208, 255});
-    update_settings(result);
-    settings_section("Network", true);
+    settings_section("Network", update_settings(result, false));
     result.changed = setting_toggle("UsageApi", "Usage API", preferences_.usage_api) || result.changed;
     wrapped_text("Let devices on your LAN read your account name and provider allowances.",
                  settings_help, {166, 187, 208, 255});
@@ -415,12 +421,12 @@ void View::general_settings(Frame& result) {
                  settings_help, {166, 187, 208, 255});
     ClayWidgets_EndScrollPanel(widgets_.get(), CLAY_ID("GeneralScroll"));
 }
-void View::update_settings(Frame& result) {
+bool View::update_settings(Frame& result, bool divider) {
     using update::State;
     const auto& status = update_status_;
     if (status.state == State::Unavailable)
-        return;
-    settings_section("Updates", true);
+        return false;
+    settings_section("Updates", divider);
     result.changed =
         setting_toggle("CheckUpdates", "Check for updates", preferences_.check_updates) || result.changed;
     const bool disabled = !preferences_.check_updates && ClayWidgets_BeginDisabled(widgets_.get());
@@ -477,6 +483,7 @@ void View::update_settings(Frame& result) {
                  "checks the signature before installing it. Installing restarts BarTab and discards "
                  "unsaved changes here.",
                  settings_help, {166, 187, 208, 255});
+    return true;
 }
 bool View::interval_dropdown(const char* name, int& seconds) {
     std::vector<int> values{15, 30, 60, 120, 300, 600, 900};
@@ -658,8 +665,7 @@ void View::settings_panel(const Usage& data, Frame& result, ClayWidgets_Input in
                     const char* id;
                     const char* title;
                     SettingsPage page;
-                } pages[] = {{"NavTaskbar", features_.taskbar ? "Taskbar" : "Widget", SettingsPage::Taskbar},
-                             {"NavHover", "Hover card", SettingsPage::Hover},
+                } pages[] = {{"NavAppearance", "Appearance", SettingsPage::Appearance},
                              {"NavProviders", "Providers", SettingsPage::Providers},
                              {"NavHistory", "Usage history", SettingsPage::History},
                              {"NavGeneral", "General", SettingsPage::General}};
@@ -672,11 +678,8 @@ void View::settings_panel(const Usage& data, Frame& result, ClayWidgets_Input in
             page.layout.sizing.height = CLAY_SIZING_GROW(0);
             CLAY (CLAY_ID("SettingsPage"), page) {
                 switch (static_cast<SettingsPage>(settings_page_)) {
-                case SettingsPage::Taskbar:
-                    taskbar_settings(result);
-                    break;
-                case SettingsPage::Hover:
-                    hover_settings(result);
+                case SettingsPage::Appearance:
+                    appearance_settings(result);
                     break;
                 case SettingsPage::Providers:
                     providers_settings(data, result, now);
@@ -694,10 +697,6 @@ void View::settings_panel(const Usage& data, Frame& result, ClayWidgets_Input in
         actions.layout.layoutDirection = CLAY_LEFT_TO_RIGHT;
         actions.layout.childAlignment.y = CLAY_ALIGN_Y_CENTER;
         CLAY (CLAY_ID("SettingsActions"), actions) {
-            if (ClayWidgets_Button(widgets_.get(), CLAY_ID("ResetAppearance"), CLAY_STRING("Reset appearance"))) {
-                preferences_.appearance = Appearance{};
-                result.changed = true;
-            }
             Clay_ElementDeclaration spacer{};
             spacer.layout.sizing.width = CLAY_SIZING_GROW(0);
             CLAY_AUTO_ID (spacer) {

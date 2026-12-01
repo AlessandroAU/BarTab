@@ -226,6 +226,10 @@ class Host {
     void set_page(ui::SettingsPage page) {
         settings_view_.set_settings_page(page);
     }
+    // Wheel notches for the next frame; negative scrolls down.
+    void wheel(float notches) {
+        settings_input_.scrollY = notches;
+    }
 
     // ---- input, as window messages would deliver it
 
@@ -345,6 +349,7 @@ class Host {
         if (settings_open_)
             render_settings();
         settings_input_.pointerPressed = settings_input_.pointerReleased = false;
+        settings_input_.scrollY = 0.f;
         render_widget();
         if (!confetti_.done())
             confetti_.step(frame_time);
@@ -698,6 +703,15 @@ class Director {
         host_.left_release();
         frame();
     }
+    // Wheels the settings page under the pointer until `id` is in the upper part
+    // of `panel`, then lets the scroll settle for the rest of the time.
+    void scroll_to(const char* id, const char* panel, float seconds) {
+        for (int i = frames(seconds); i > 0; --i) {
+            const auto target = host_.element(id), view = host_.element(panel);
+            host_.wheel(target.y + target.h > view.y + view.h * 0.6f ? -1.f : 0.f);
+            frame();
+        }
+    }
     void right_click() {
         wait(0.09f);
         host_.right_click();
@@ -851,9 +865,9 @@ void settings_scene(Director& d, Host& host) {
     d.wait(0.9f);
     d.click();
     d.wait(0.6f);
-    d.move(d.element("NavHover", 0.3f, 0.5f), 0.7f);
-    d.click();
-    d.wait(0.6f);
+    // The hover card's options are further down the same page.
+    d.scroll_to("HoverOpacity", "AppearanceScroll", 1.2f);
+    d.wait(0.3f);
     d.move(d.slider("HoverTextSizeSlider", 100, text), 0.7f);
     d.drag(d.slider("HoverTextSizeSlider", 115, text), 0.9f);
     d.wait(0.9f);

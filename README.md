@@ -87,10 +87,9 @@ Run `bin/BarTabDashboard` on Linux or `bin\BarTabDashboard.exe` on Windows and o
 
 | Page | What's in it |
 | --- | --- |
-| **Taskbar** | Text size, bold text, show or hide reset dates, widget width, position on the taskbar, every monitor, bar thickness |
-| **Hover card** | Turn the card on or off, text size, bold text, opacity |
+| **Appearance** | Taskbar text size, bold text, reset dates, widget width, position on the taskbar, every monitor and bar thickness. The hover card on or off, its text size, bold text and opacity. Bold text in Settings, 24-hour or 12-hour time, and reset appearance |
 | **Providers** | Turn Codex and Claude on or off, update interval (15 seconds to 15 minutes), usage remaining or used, which of each provider's bars the taskbar shows, connection details |
-| **General** | Bold text in Settings, 24-hour or 12-hour time, Usage API sharing, update checks and automatic installs, reset all settings |
+| **General** | Usage API sharing, update checks and automatic installs, reset all settings |
 
 Settings live in `%LOCALAPPDATA%\BarTab\settings.ini` (`~/.config/BarTab/` on Linux). If something gets messed up, start it with `run.bat --reset` or `./run.sh --reset` and you're back to the defaults.
 

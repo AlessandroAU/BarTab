@@ -273,19 +273,32 @@ void App::finish_smoke_test() {
             SendMessageW(popup_, WM_KEYDOWN, VK_TAB, 0);
         return details_view_.focused(name);
     };
-    show_page(ui::SettingsPage::Taskbar);
+    // Wheels the appearance page until `name` is wholly in view, as a user would.
+    const auto scroll_into_view = [&](const char* name) {
+        for (int i = 0; i < 40; ++i) {
+            const auto panel = details_view_.bounds("AppearanceScroll"), item = details_view_.bounds(name);
+            const int direction = item.y < panel.y ? 1 : item.y + item.height > panel.y + panel.height ? -1 : 0;
+            if (!direction)
+                return true;
+            POINT point{static_cast<int>((panel.x + 30) * popup_scale()),
+                        static_cast<int>((panel.y + panel.height / 2) * popup_scale())};
+            ClientToScreen(popup_, &point);
+            SendMessageW(popup_, WM_MOUSEWHEEL, MAKEWPARAM(0, direction * 5 * WHEEL_DELTA),
+                         MAKELPARAM(point.x, point.y));
+            render_details(details_pointer_);
+        }
+        return false;
+    };
+    show_page(ui::SettingsPage::Appearance);
     bool unified = settings_mode_ && details_view_.bounds("TextSizeSlider").width > 0 &&
-                   details_view_.bounds("BoldTaskbar").width > 0;
-    show_page(ui::SettingsPage::Hover);
-    unified = unified && details_view_.bounds("HoverTextSizeSlider").width > 0 &&
-              details_view_.bounds("BoldHover").width > 0;
-    show_page(ui::SettingsPage::General);
-    unified = unified && details_view_.bounds("BoldSettings").width > 0;
+                   details_view_.bounds("BoldTaskbar").width > 0 &&
+                   details_view_.bounds("HoverTextSizeSlider").width > 0 &&
+                   details_view_.bounds("BoldHover").width > 0 && details_view_.bounds("BoldSettings").width > 0;
     show_page(ui::SettingsPage::Providers);
     unified = unified && details_view_.bounds("LiveUsageCodex").width > 0 &&
               details_view_.bounds("LiveUsageClaude").width > 0 &&
               details_view_.bounds("RefreshUsage").height > 0;
-    show_page(ui::SettingsPage::Taskbar);
+    show_page(ui::SettingsPage::Appearance);
     unified = tab_to("TextSizeSlider") && unified;
     SendMessageW(popup_, WM_KEYDOWN, VK_HOME, 0);
     open_details(true);
@@ -342,9 +355,12 @@ void App::finish_smoke_test() {
     SendMessageW(popup_, WM_KEYDOWN, VK_END, 0);
     SendMessageW(popup_, WM_KEYDOWN, VK_RETURN, 0);
     const bool interval_preview = preferences_.codex_interval == 900 && preferences_.claude_interval == 60;
+    show_page(ui::SettingsPage::Appearance);
+    const bool reset_visible = scroll_into_view("ResetAppearance");
     click_setting("ResetAppearance");
-    const bool appearance_reset =
+    const bool appearance_reset = reset_visible &&
         preferences_.appearance == Appearance{} && preferences_.codex_interval == 900;
+    show_page(ui::SettingsPage::Providers);
     UpdateWindow(popup_);
     DwmFlush();
     capture_widget(window_rect(popup_), executable_directory() / L"settings-default.bmp");
@@ -399,7 +415,8 @@ void App::finish_smoke_test() {
         widget_view_.bounds("ClaudeGeneral").width > 0 && widget_view_.bounds("ClaudeFable").width > 0;
     capture_widget(primary_.bounds, executable_directory() / L"claude-only-taskbar.bmp");
     open_details();
-    show_page(ui::SettingsPage::Taskbar);
+    show_page(ui::SettingsPage::Appearance);
+    scroll_into_view("WidgetWidth");
     click_setting("WidgetWidth");
     SendMessageW(popup_, WM_KEYDOWN, VK_HOME, 0);
     if (primary_.window)

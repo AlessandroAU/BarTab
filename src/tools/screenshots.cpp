@@ -88,7 +88,7 @@ class Shooter {
   private:
     ui::Renderer renderer_;
     std::filesystem::path directory_;
-    ui::SettingsPage page_{ui::SettingsPage::Taskbar};
+    ui::SettingsPage page_{ui::SettingsPage::Appearance};
 };
 } // namespace
 
@@ -110,10 +110,11 @@ int main(int argc, char** argv) {
 
         // --pages: every settings page, dark and light, for reviewing the panel.
         if (argc > 2 && std::string(argv[2]) == "--pages") {
-            const std::pair<const char*, ui::SettingsPage> pages[] = {{"taskbar", ui::SettingsPage::Taskbar},
-                                                                      {"hover", ui::SettingsPage::Hover},
-                                                                      {"providers", ui::SettingsPage::Providers},
-                                                                      {"general", ui::SettingsPage::General}};
+            const std::pair<const char*, ui::SettingsPage> pages[] = {
+                {"appearance", ui::SettingsPage::Appearance},
+                {"providers", ui::SettingsPage::Providers},
+                {"history", ui::SettingsPage::History},
+                {"general", ui::SettingsPage::General}};
             for (const auto& [name, page] : pages) {
                 shooter.set_page(page);
                 ok = shooter.shoot((std::string("settings-") + name).c_str(), ui::Surface::Settings, data,
