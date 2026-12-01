@@ -88,11 +88,12 @@ struct Preferences {
     bool check_updates{true};
     // Download and install a newer release without asking, restarting BarTab.
     bool install_updates{false};
+    bool usage_api{true};
     bool operator==(const Preferences& other) const {
         return appearance == other.appearance && codex_enabled == other.codex_enabled &&
                claude_enabled == other.claude_enabled && codex_interval == other.codex_interval &&
                claude_interval == other.claude_interval && check_updates == other.check_updates &&
-               install_updates == other.install_updates;
+               install_updates == other.install_updates && usage_api == other.usage_api;
     }
     void normalize() {
         appearance.normalize();

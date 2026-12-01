@@ -9,7 +9,7 @@
 namespace usage::windows {
 
 App::App(bool smoke, bool live_test, std::shared_ptr<host::MockProviders> mock)
-    : mock_(std::move(mock)), providers_(usage_, mock_, smoke), animations_allowed_(!smoke), smoke_(smoke),
+    : mock_(std::move(mock)), providers_(usage_, mock_, smoke, !smoke && !live_test && !mock_), animations_allowed_(!smoke), smoke_(smoke),
       demo_mode_(smoke), live_test_(live_test) {
     register_class(controller_class, controller_proc);
     register_class(widget_class, widget_proc);

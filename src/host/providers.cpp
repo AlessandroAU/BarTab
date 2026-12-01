@@ -1,6 +1,7 @@
 #include "host/providers.hpp"
 #include "host/process_transport.hpp"
 #include "host/platform.hpp"
+#include "host/fleet.hpp"
 #include <exception>
 
 namespace usage::host {
@@ -18,6 +19,11 @@ AccountUsage read_limits(const std::atomic<bool>& stop, const std::filesystem::p
     }
 }
 } // namespace
+void ProviderSession::update_usage_api() {
+    if (usage_api_)
+        usage_api_->update(
+            usage_snapshot(usage_, codex_interval_, claude_interval_, power_ == PowerMode::Away));
+}
 void UsageReader::set_interval(int seconds) {
     std::lock_guard<std::mutex> lock(mutex_);
     seconds = preference_limits::provider_interval.clamp(seconds);
@@ -148,6 +154,20 @@ void ProviderSession::detect() {
 void ProviderSession::apply(const Preferences& preferences) {
     if (demo_)
         return;
+    codex_interval_ = preferences.codex_interval;
+    claude_interval_ = preferences.claude_interval;
+    if (allow_usage_api_ && preferences.usage_api) {
+        if (usage_api_)
+            update_usage_api();
+        else
+            usage_api_ = std::make_unique<UsageApiSession>(
+                usage_snapshot(usage_, codex_interval_, claude_interval_, power_ == PowerMode::Away));
+    } else if (allow_usage_api_) {
+        if (!usage_api_initialized_)
+            send_usage_message(fleet::withdraw_message); // A managed host may have cached a previous session.
+        usage_api_.reset();
+    }
+    usage_api_initialized_ = true;
     if (usage_.codex_enabled) {
         if (!codex_)
             codex_ = std::make_unique<UsageReader>(Service::Codex, usage_.codex, mock_);
@@ -171,6 +191,7 @@ void ProviderSession::refresh() {
 }
 void ProviderSession::set_power(PowerMode mode) {
     power_ = mode;
+    update_usage_api();
     if (codex_)
         codex_->set_power(mode);
     if (claude_)
@@ -183,6 +204,8 @@ ProviderSession::Update ProviderSession::poll(std::int64_t now) {
     const bool claude_changed = claude_ && claude_->take(usage_.claude);
     Update result;
     result.changed = codex_changed || claude_changed;
+    if (result.changed)
+        update_usage_api();
     result.reset = (codex_changed && !reset_windows(codex_before, usage_.codex, now).empty()) ||
                    (claude_changed && !reset_windows(claude_before, usage_.claude, now).empty());
     return result;

@@ -61,7 +61,7 @@ std::size_t opaque(const ui::Pixels& pixels) {
 } // namespace
 
 App::App(bool smoke, std::shared_ptr<host::MockProviders> mock)
-    : mock_(std::move(mock)), providers_(usage_, mock_, smoke), smoke_(smoke), animations_allowed_(!smoke) {
+    : mock_(std::move(mock)), providers_(usage_, mock_, smoke, !smoke && !mock_), smoke_(smoke), animations_allowed_(!smoke) {
     // No taskbar here: the widget floats where the user drags it.
     ui::HostFeatures features;
     features.taskbar = false;

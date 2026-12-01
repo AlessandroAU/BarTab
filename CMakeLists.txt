@@ -164,6 +164,7 @@ add_library(usage_host STATIC
     src/host/service_discovery.cpp
     src/host/settings_store.cpp
     src/host/providers.cpp
+    src/host/usage_api.cpp
     src/host/fleet.cpp
     src/host/updater.cpp
     src/host/simulated_update.cpp
@@ -385,6 +386,19 @@ if(app_targets)
         target_link_libraries(fleet_tests PRIVATE usage_host)
         add_test(NAME fleet_usage COMMAND fleet_tests)
         set_tests_properties(fleet_usage PROPERTIES TIMEOUT 15)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            find_package(Python3 QUIET COMPONENTS Interpreter)
+            if(Python3_Interpreter_FOUND)
+                find_program(UNSHARE unshare)
+                find_program(IP_COMMAND ip)
+                if(XVFB_RUN AND UNSHARE AND IP_COMMAND)
+                    add_test(NAME widget_usage_api COMMAND "${Python3_EXECUTABLE}"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/widget_usage_api.py"
+                        "$<TARGET_FILE:BarTab>" "${XVFB_RUN}" "${UNSHARE}" "${IP_COMMAND}")
+                    set_tests_properties(widget_usage_api PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77)
+                endif()
+            endif()
+        endif()
     endif()
     install(FILES vendor/cpp-httplib/LICENSE DESTINATION licenses RENAME cpp-httplib.txt)
     install(FILES vendor/mdns/LICENSE DESTINATION licenses RENAME mdns.txt)

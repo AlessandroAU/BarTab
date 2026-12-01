@@ -1,7 +1,9 @@
 #pragma once
 #include "host/service_discovery.hpp"
+#include "host/usage_api.hpp"
 #include "core/mock_provider.hpp"
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <condition_variable>
 #include <mutex>
@@ -73,8 +75,8 @@ class ProviderSession {
   public:
     // `demo` keeps the fixed demo data: nothing is detected or polled. With
     // `mock`, the debug build's mock endpoints stand in for the CLIs.
-    ProviderSession(Usage& usage, std::shared_ptr<MockProviders> mock, bool demo)
-        : usage_(usage), mock_(std::move(mock)), demo_(demo) {}
+    ProviderSession(Usage& usage, std::shared_ptr<MockProviders> mock, bool demo, bool allow_usage_api = false)
+        : usage_(usage), mock_(std::move(mock)), demo_(demo), allow_usage_api_(allow_usage_api) {}
     // Finds each CLI again, updating whether it is installed and where.
     void detect();
     // Starts or stops each provider's reader to match Usage's enabled flags,
@@ -98,8 +100,12 @@ class ProviderSession {
   private:
     Usage& usage_;
     std::shared_ptr<MockProviders> mock_;
-    bool demo_;
+    bool demo_, allow_usage_api_;
+    bool usage_api_initialized_{};
     PowerMode power_{PowerMode::Normal};
+    void update_usage_api();
+    std::unique_ptr<UsageApiSession> usage_api_;
+    int codex_interval_{60}, claude_interval_{60};
     std::unique_ptr<UsageReader> codex_, claude_;
 };
 } // namespace usage::host

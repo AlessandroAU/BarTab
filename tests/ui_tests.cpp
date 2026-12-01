@@ -94,6 +94,7 @@ void host_feature_tests() {
     customised.appearance.hover_enabled = false;
     customised.codex_enabled = false;
     customised.claude_interval = 300;
+    customised.usage_api = false;
     floating.set_preferences(customised);
     floating.set_settings_page(usage::ui::SettingsPage::General);
     floating.frame(live, neutral(), settings_width, settings_height);
@@ -908,6 +909,8 @@ int main() {
                   settings.bounds("HoverTextSizeSlider").y > settings.bounds("HoverEnabled").y,
               "The sidebar switches to the hover card page, with its own text size");
         click_in(settings, live, "NavGeneral");
+        check(settings.preferences().usage_api && click_in(settings, live, "UsageApi").changed &&
+                  !settings.preferences().usage_api, "General settings can turn off the default Usage API");
         check(settings.bounds("BoldSettings").width > 0 && settings.bounds("TimeFormat").width > 0,
               "The general page holds the settings window's weight and the time format");
         {

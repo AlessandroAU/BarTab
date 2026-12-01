@@ -75,6 +75,10 @@ Linux doesn't have a taskbar to sit in, so the widget floats. It first appears n
 
 Drag an edge or corner to resize the floating widget; the pointer changes to show the resize direction. When docked, drag its left or right edge to change the width while keeping the panel's height. The size is saved when you release the mouse. With Settings open, resizing is part of the preview and follows Save or Cancel.
 
+### Usage API
+
+BarTab serves a read-only Usage API on TCP 8787 and advertises it over mDNS. Any device that can reach the port can read the account names, local user IDs and provider allowances shared on that machine. Sharing is on by default. To opt out, turn off **Settings > General > Usage API** and choose **Save**. [Usage API and deployment](docs/fleet.md)
+
 ## Settings
 
 | Page | What's in it |
@@ -82,7 +86,7 @@ Drag an edge or corner to resize the floating widget; the pointer changes to sho
 | **Taskbar** | Text size, bold text, show or hide reset dates, widget width, position on the taskbar, every monitor, bar thickness |
 | **Hover card** | Turn the card on or off, text size, bold text, opacity |
 | **Providers** | Turn Codex and Claude on or off, update interval (15 seconds to 15 minutes), usage remaining or used, which of each provider's bars the taskbar shows, connection details |
-| **General** | Bold text in Settings, 24-hour or 12-hour time, update checks and automatic installs, reset all settings |
+| **General** | Bold text in Settings, 24-hour or 12-hour time, Usage API sharing, update checks and automatic installs, reset all settings |
 
 Settings live in `%LOCALAPPDATA%\BarTab\settings.ini` (`~/.config/BarTab/` on Linux). If something gets messed up, start it with `run.bat --reset` or `./run.sh --reset` and you're back to the defaults.
 
@@ -92,7 +96,7 @@ BarTab used to be called UsageTracker. If you had that installed, the first time
 
 BarTab asks your installed CLIs for their usage numbers, and they fetch those from their own services using your existing sign-in. BarTab doesn't read or store your credentials, and it only keeps the numbers in memory.
 
-The only time BarTab goes online itself is to look for updates. Once a day it asks GitHub for the latest BarTab release; the request carries nothing but BarTab's version. When there's a newer one you get a notification and an **Update to version ...** entry in the right-click menu. Installing downloads the new executable from the GitHub release, checks its signature, swaps it in and restarts BarTab. If you'd rather it did that on its own, switch on **Install updates automatically** in General settings; if you'd rather it never went online, switch off **Check for updates**.
+The Usage API shares the current readings on your LAN while enabled. BarTab also checks for software updates. Once a day it asks GitHub for the latest BarTab release; the request carries nothing but BarTab's version. When there's a newer one you get a notification and an **Update to version ...** entry in the right-click menu. Installing downloads the new executable from the GitHub release, checks its signature, swaps it in and restarts BarTab. If you'd rather it did that on its own, switch on **Install updates automatically** in General settings; to stop scheduled update checks, switch off **Check for updates**.
 
 ## Limitations
 

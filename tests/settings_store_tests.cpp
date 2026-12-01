@@ -88,6 +88,7 @@ int main() {
         saved.claude_interval = 120;
         saved.check_updates = false;
         saved.install_updates = true;
+        saved.usage_api = false;
         check(write_settings(path, saved), "Save creates parent directories");
         check(read_settings(path) == saved,
               "Every preference survives a round trip, including custom intervals");
@@ -132,6 +133,7 @@ int main() {
             std::ofstream file(legacy);
             file << "[Appearance]\nBoldText=1\nBoldHover=0\n";
         }
+        check(read_settings(legacy).usage_api, "Usage API defaults on for existing settings files");
         const auto migrated = read_settings(legacy).appearance;
         check(migrated.bold_taskbar && migrated.bold_settings,
               "The old shared BoldText switch seeds every surface's bold setting");

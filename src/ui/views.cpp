@@ -326,6 +326,10 @@ void View::general_settings(Frame& result) {
                      features_.system_name + " settings.",
                  settings_help, {166, 187, 208, 255});
     update_settings(result);
+    settings_section("Network", true);
+    result.changed = setting_toggle("UsageApi", "Usage API", preferences_.usage_api) || result.changed;
+    wrapped_text("Let devices on your LAN read your account name and provider allowances.",
+                 settings_help, {166, 187, 208, 255});
     settings_section("Reset", true);
     CLAY_AUTO_ID (setting_row()) {
         if (ClayWidgets_Button(widgets_.get(), CLAY_ID("ResetAll"), CLAY_STRING("Reset all settings"))) {
