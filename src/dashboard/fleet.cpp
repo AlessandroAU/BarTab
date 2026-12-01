@@ -1,0 +1,149 @@
+#include "dashboard/fleet.hpp"
+#include <httplib.h>
+
+namespace usage::dashboard {
+namespace {
+using namespace std::chrono_literals;
+using fleet::Clock;
+using Json = nlohmann::json;
+constexpr auto discovery_timeout = 20s;
+
+bool valid_usage(const Json& value) {
+    if (!value.is_object() || !value.contains("device_id") || !value["device_id"].is_string() ||
+        !value.contains("users") || !value["users"].is_array())
+        return false;
+    for (const auto& u : value["users"]) {
+        if (!u.is_object() || !u.contains("user_id") || !u["user_id"].is_string() ||
+            (u.contains("username") && !u["username"].is_string()) || !u.contains("last_seen_at") ||
+            !u["last_seen_at"].is_number_integer() || !u.contains("providers"))
+            return false;
+        if (u.contains("codex_resets") && !fleet::valid_resets(u["codex_resets"]))
+            return false;
+        const auto& p = u["providers"];
+        if (!p.contains("codex") || !p.contains("claude") || !fleet::valid_provider(p["codex"]) ||
+            !fleet::valid_provider(p["claude"]))
+            return false;
+    }
+    return true;
+}
+std::string fetch(const Endpoint& endpoint, Json& data, std::string& server_id) {
+    httplib::Client client(endpoint.address, endpoint.port);
+    client.set_connection_timeout(2s);
+    client.set_read_timeout(2s);
+    client.set_max_timeout(4s);
+    client.set_follow_location(false);
+    client.set_payload_max_length(8 * 1024 * 1024);
+    auto response = client.Get("/v1/usage");
+    if (!response)
+        return httplib::to_string(response.error());
+    if (response->status != 200)
+        return "HTTP " + std::to_string(response->status);
+    auto json = Json::parse(response->body, nullptr, false);
+    if (!valid_usage(json))
+        return "Invalid usage response";
+    server_id = response->get_header_value("X-BarTab-Instance");
+    data = std::move(json);
+    return {};
+}
+} // namespace
+
+void Fleet::observe(Endpoint endpoint) {
+    std::lock_guard lock(mutex_);
+    auto& machine = machines_[endpoint.authority()];
+    if (machine.endpoint.instance != endpoint.instance) {
+        machine = {};
+        machine.endpoint = std::move(endpoint);
+    }
+    machine.seen = Clock::now();
+    machine.last_seen = std::time(nullptr);
+    changed_.notify_all();
+}
+void Fleet::discovery_status(std::string error) {
+    std::lock_guard lock(mutex_);
+    discovery_error_ = std::move(error);
+    const auto now = Clock::now();
+    for (auto it = machines_.begin(); it != machines_.end();) {
+        if (!it->second.fetching && now - it->second.seen > 10min)
+            it = machines_.erase(it);
+        else
+            ++it;
+    }
+}
+std::optional<Endpoint> Fleet::next(const std::atomic<bool>& stopping) {
+    std::unique_lock lock(mutex_);
+    while (!stopping) {
+        const auto now = Clock::now();
+        Machine* first = nullptr;
+        for (auto& pair : machines_) {
+            auto& m = pair.second;
+            if (!m.fetching && now - m.seen < discovery_timeout && m.next_poll <= now &&
+                (!first || m.next_poll < first->next_poll))
+                first = &m;
+        }
+        if (first) {
+            first->fetching = true;
+            return first->endpoint;
+        }
+        changed_.wait_for(lock, 500ms);
+    }
+    return {};
+}
+void Fleet::poll_agents(const std::atomic<bool>& stopping) {
+    while (auto endpoint = next(stopping)) {
+        Json data;
+        std::string error, server_id;
+        try {
+            error = fetch(*endpoint, data, server_id);
+        } catch (const std::exception& e) {
+            error = e.what();
+        }
+        std::lock_guard lock(mutex_);
+        auto it = machines_.find(endpoint->authority());
+        if (it == machines_.end() || it->second.endpoint.instance != endpoint->instance)
+            continue;
+        auto& m = it->second;
+        m.fetching = false;
+        m.next_poll = Clock::now() + 10s;
+        m.last_poll = std::time(nullptr);
+        m.error = std::move(error);
+        if (m.error.empty()) {
+            m.server_id = std::move(server_id);
+            m.usage = std::move(data);
+            m.last_success = m.last_poll;
+        }
+    }
+}
+Json Fleet::snapshot() {
+    std::lock_guard lock(mutex_);
+    Json machines = Json::array();
+    const auto now = Clock::now();
+    // Prefer a responding address over a stale alias of the same server.
+    std::map<std::string, const Machine*> distinct;
+    const auto rank = [&](const Machine& m) {
+        return std::make_tuple(now - m.seen < discovery_timeout, m.error.empty(), m.last_success);
+    };
+    for (const auto& [authority, m] : machines_) {
+        const auto key = m.server_id.empty() ? authority : m.endpoint.instance + "/" + m.server_id;
+        auto& best = distinct[key];
+        if (!best || rank(m) > rank(*best))
+            best = &m;
+    }
+    for (const auto& entry : distinct) {
+        const auto& m = *entry.second;
+        const auto authority = m.endpoint.authority();
+        const char* status = now - m.seen >= discovery_timeout ? "offline"
+                             : !m.error.empty()                ? "unreachable"
+                             : m.last_success                  ? "online"
+                                                               : "connecting";
+        machines.push_back({{"endpoint", authority},
+                            {"instance", m.endpoint.instance},
+                            {"status", status},
+                            {"last_seen_at", m.last_seen},
+                            {"last_poll_at", m.last_poll},
+                            {"last_success_at", m.last_success},
+                            {"error", m.error},
+                            {"usage", m.usage}});
+    }
+    return {{"machines", std::move(machines)}, {"discovery_error", discovery_error_}};
+}
+} // namespace usage::dashboard

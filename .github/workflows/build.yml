@@ -32,6 +32,7 @@ jobs:
           name: BarTabUsageApi-Windows-x64
           path: |
             bin/BarTabUsageApi.exe
+            bin/BarTabDashboard.exe
             bin/licenses/cpp-httplib.txt
             bin/licenses/mdns.txt
             bin/licenses/nlohmann-json.txt
@@ -86,8 +87,8 @@ jobs:
           [ -z "$glibcxx" ] || [ "$(printf '%s\n' "$glibcxx" GLIBCXX_3.4.25 | sort -V | tail -n 1)" = GLIBCXX_3.4.25 ] \
             || { echo "Needs a libstdc++ newer than GCC 8's"; exit 1; }
 
-      - name: Package the Usage API host
-        run: tar -czf BarTabUsageApi-linux-x64.tar.gz -C bin BarTabUsageApi licenses/cpp-httplib.txt licenses/mdns.txt licenses/nlohmann-json.txt
+      - name: Package the Usage API host and dashboard
+        run: tar -czf BarTabUsageApi-linux-x64.tar.gz -C bin BarTabUsageApi BarTabDashboard licenses/cpp-httplib.txt licenses/mdns.txt licenses/nlohmann-json.txt
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:

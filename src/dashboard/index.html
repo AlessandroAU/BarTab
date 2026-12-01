@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>BarTab · Fleet overview</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script defer src="/dashboard.js"></script>
+</head>
+<body>
+  <header class="nav"><div class="wrap navbar">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>BarTab</div>
+    <span class="section-name">Fleet console</span>
+    <span class="connection" id="connection" role="status">Connecting</span>
+  </div></header>
+  <main class="wrap">
+    <div class="title-row"><h1>Fleet overview</h1><span id="updated"></span></div>
+    <div id="notice" role="status" hidden></div>
+    <div class="metrics" aria-label="Fleet summary" role="group">
+      <div><span>Machines online</span><strong id="online">—</strong></div>
+      <div><span>Accounts</span><strong id="users">—</strong></div>
+      <div><span>Allowance windows</span><strong id="windows">—</strong></div>
+      <div><span>Stale readings</span><strong id="stale">—</strong></div>
+    </div>
+    <section class="ledger" aria-labelledby="table-title">
+      <div class="toolbar"><h2 id="table-title">Account usage</h2>
+        <div class="filters"><label class="search"><span aria-hidden="true"></span>
+          <input type="search" id="search" aria-label="Find machine or user" placeholder="Find machine or user">
+        </label><select id="status" aria-label="Filter by connection status">
+          <option value="">All statuses</option><option value="online">Online</option>
+          <option value="connecting">Connecting</option><option value="unreachable">Unreachable</option>
+          <option value="offline">Offline</option>
+        </select></div>
+      </div>
+      <div class="table-scroll" id="viewport" tabindex="0" role="region" aria-label="Account usage table">
+        <table class="fleet"><colgroup><col class="machine-col"><col class="status-col"><col class="account-col"><col class="provider-col"><col class="provider-col"><col class="earned-col"><col class="seen-col"></colgroup>
+          <thead><tr>
+            <th scope="col" aria-sort="ascending"><button data-sort="machine">Machine<span class="mobile-heading"> / account</span></button></th>
+            <th scope="col"><button data-sort="status">Status</button></th>
+            <th scope="col"><button data-sort="account">Account</button></th>
+            <th scope="col"><button data-sort="codex" title="Sort by the lowest remaining Codex allowance">Codex remaining</button></th>
+            <th scope="col"><button data-sort="claude" title="Sort by the lowest remaining Claude allowance">Claude remaining</button></th>
+            <th scope="col"><button data-sort="expiry" title="Sort by the next known expiry of an available earned reset">Codex resets</button></th>
+            <th scope="col"><button data-sort="seen">Last seen</button></th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div id="empty" class="empty" role="status">Discovering machines…</div>
+      <div class="table-footer"><span id="range" role="status"></span>
+        <div class="pager" id="pager" hidden><button id="prev">Previous</button><button id="next">Next</button></div>
+        <a href="/api/fleet">View fleet JSON</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

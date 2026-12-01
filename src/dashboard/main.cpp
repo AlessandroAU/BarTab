@@ -1,0 +1,141 @@
+#include "dashboard/fleet.hpp"
+#include "dashboard_assets.hpp"
+#include <httplib.h>
+#include <charconv>
+#include <csignal>
+#include <future>
+#include <iostream>
+#ifdef _WIN32
+#include "windows/platform.hpp"
+#endif
+
+namespace {
+using namespace usage::dashboard;
+using namespace std::chrono_literals;
+std::atomic<bool> stopping{};
+static_assert(std::atomic<bool>::is_always_lock_free);
+void stop(int) {
+    stopping = true;
+}
+
+int run(const std::vector<std::string>& args) {
+    std::string interface, listen = "0.0.0.0:8788";
+    for (size_t i = 0; i < args.size(); ++i) {
+        auto arg = args[i];
+        if (arg.rfind("--", 0) == 0)
+            arg.erase(0, 1);
+        if (arg == "-h" || arg == "-help") {
+            std::cout << "BarTabDashboard [-listen IP:port] [-interface name-or-IP]\n"
+                         "Defaults: serve on 0.0.0.0:8788 and discover on all active interfaces.\n";
+            return 0;
+        }
+        auto split = arg.find('=');
+        auto key = arg.substr(0, split);
+        if (key != "-listen" && key != "-interface")
+            throw std::runtime_error("Unknown option: " + arg);
+        if (split == arg.npos && i + 1 == args.size())
+            throw std::runtime_error("Missing value for " + key);
+        (key == "-listen" ? listen : interface) = split == arg.npos ? args[++i] : arg.substr(split + 1);
+    }
+    auto colon = listen.rfind(':');
+    if (colon == listen.npos)
+        throw std::runtime_error("Use -listen IP:port");
+    auto host = listen.substr(0, colon);
+    if (host.size() > 2 && host.front() == '[' && host.back() == ']')
+        host = host.substr(1, host.size() - 2);
+    int port{};
+    const auto end = listen.data() + listen.size();
+    const auto parsed = std::from_chars(listen.data() + colon + 1, end, port);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || port < 0 || port > 65535 || host.empty())
+        throw std::runtime_error("Invalid dashboard listen address: " + listen);
+
+    Fleet fleet;
+    httplib::Server http;
+    http.new_task_queue = [] { return new httplib::ThreadPool(2, 8, 64); };
+    http.set_read_timeout(5s);
+    http.set_write_timeout(10s);
+    http.set_payload_max_length(1024);
+    http.set_default_headers(
+        {{"Cache-Control", "no-cache"},
+         {"X-Content-Type-Options", "nosniff"},
+         {"Content-Security-Policy",
+          "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"}});
+    http.Get("/", [](const auto&, auto& r) { r.set_content(assets::html, "text/html; charset=utf-8"); });
+    http.Get("/dashboard.css", [](const auto&, auto& r) { r.set_content(assets::css, "text/css"); });
+    http.Get("/dashboard.js", [](const auto&, auto& r) { r.set_content(assets::js, "text/javascript"); });
+    http.Get("/api/fleet", [&](const auto&, auto& r) {
+        r.set_content(fleet.snapshot().dump(-1, ' ', false, nlohmann::json::error_handler_t::replace),
+                      "application/json");
+    });
+    http.set_address_family(host.find(':') == host.npos ? AF_INET : AF_INET6);
+    if (!port)
+        port = http.bind_to_any_port(host);
+    else if (!http.bind_to_port(host, port))
+        port = -1;
+    if (port <= 0)
+        throw std::runtime_error("Cannot bind dashboard to " + listen);
+    auto display = host == "0.0.0.0"             ? "localhost"
+                   : host == "::"                ? "[::1]"
+                   : host.find(':') != host.npos ? "[" + host + "]"
+                                                 : host;
+    std::cerr << "BarTab dashboard: http://" << display << ':' << port << "/ (listening on " << host << ")\n";
+    auto server = std::async(std::launch::async, [&] {
+        auto ok = http.listen_after_bind();
+        stopping = true;
+        return ok;
+    });
+    std::vector<std::future<void>> workers;
+    std::exception_ptr failure;
+    try {
+        for (unsigned i = 0; i < 4; ++i)
+            workers.push_back(std::async(std::launch::async, [&] { fleet.poll_agents(stopping); }));
+        while (!stopping) {
+            auto next = std::chrono::steady_clock::now() + 5s;
+            try {
+                auto count = browse(interface, stopping, [&](Endpoint ep) { fleet.observe(std::move(ep)); });
+                fleet.discovery_status(
+                    count
+                        ? ""
+                        : "No usable multicast interface. Check the LAN connection and interface selection.");
+            } catch (const std::exception& error) {
+                fleet.discovery_status(error.what());
+            }
+            while (!stopping && std::chrono::steady_clock::now() < next)
+                std::this_thread::sleep_for(100ms);
+        }
+    } catch (...) {
+        failure = std::current_exception();
+    }
+    stopping = true;
+    http.stop();
+    for (auto& w : workers)
+        w.get();
+    if (failure)
+        std::rethrow_exception(failure);
+    if (!server.get())
+        throw std::runtime_error("Dashboard HTTP listener failed");
+    return 0;
+}
+} // namespace
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+#else
+int main(int argc, char** argv) {
+#endif
+    std::signal(SIGINT, stop);
+    std::signal(SIGTERM, stop);
+    try {
+        std::vector<std::string> args;
+        for (int i = 1; i < argc; ++i) {
+#ifdef _WIN32
+            args.push_back(usage::windows::utf8(argv[i]));
+#else
+            args.emplace_back(argv[i]);
+#endif
+        }
+        return run(args);
+    } catch (const std::exception& e) {
+        std::cerr << "BarTabDashboard: " << e.what() << '\n';
+        return 1;
+    }
+}

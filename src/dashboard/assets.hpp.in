@@ -1,0 +1,6 @@
+#pragma once
+namespace usage::dashboard::assets {
+inline constexpr char html[] = R"bartab(@dashboard_html@)bartab";
+inline constexpr char css[] = R"bartab(@dashboard_css@)bartab";
+inline constexpr char js[] = R"bartab(@dashboard_js@)bartab";
+}
