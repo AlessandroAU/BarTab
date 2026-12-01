@@ -77,7 +77,7 @@ Drag an edge or corner to resize the floating widget; the pointer changes to sho
 
 ### Usage API
 
-BarTab serves a read-only Usage API on TCP 8787 and advertises it over mDNS. Any device that can reach the port can read the account names, local user IDs and provider allowances shared on that machine. Sharing is on by default. To opt out, turn off **Settings > General > Usage API** and choose **Save**. [Usage API and deployment](docs/fleet.md)
+BarTab serves a read-only Usage API on TCP 8787 and advertises it over mDNS. Any device on your local network can read the account names, local user IDs and provider allowances shared on that machine. Sharing is on by default. To opt out, turn off **Settings > General > Usage API** and choose **Save**. [Usage API and deployment](docs/fleet.md)
 
 Run `bin/BarTabDashboard` on Linux or `bin\BarTabDashboard.exe` on Windows and open `http://localhost:8788/` to see the whole LAN. The dashboard discovers running widgets automatically.
 

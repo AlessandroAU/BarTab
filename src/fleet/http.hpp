@@ -1,11 +1,13 @@
 #pragma once
 #include "fleet/cache.hpp"
 #include <httplib.h>
+#include "fleet/peer.hpp"
 #include <random>
 #include <charconv>
 
 namespace usage::fleet {
 inline void configure_http(httplib::Server& http, Cache& cache) {
+    http.set_accept_handler([](socket_t socket) { return local_connection(socket); });
     http.new_task_queue = [] { return new httplib::ThreadPool(4, 16, 64); };
     http.set_read_timeout(5, 0);
     http.set_write_timeout(10, 0);

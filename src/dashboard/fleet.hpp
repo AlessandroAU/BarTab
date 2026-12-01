@@ -5,6 +5,9 @@
 #include <optional>
 
 namespace usage::dashboard {
+// An agent's /v1/usage response rebuilt from its validated fields alone, or null
+// when it is invalid. Unknown fields, at any depth, are dropped.
+nlohmann::json usage_response(const nlohmann::json& value);
 class Fleet {
   public:
     explicit Fleet(fleet::History& history) : history_(history) {}

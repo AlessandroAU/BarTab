@@ -1,5 +1,6 @@
 #include "fleet/platform.hpp"
 #include "fleet/mdns_socket.hpp"
+#include "fleet/peer.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -91,6 +92,14 @@ void response(Socket fd, Address& target, const Records& records, size_t answer,
                target.size);
 }
 
+// RFC 6762 section 11: answer only queries that come from the local link. Without
+// this, a unicast query from anywhere that reaches UDP 5353 draws a reply to its
+// (possibly spoofed) source.
+bool from_link(const Interface& iface, Address& from) {
+    const auto peer = peer_address(from.ptr());
+    return peer && (loopback(*peer) || link_local(*peer) || on_link(iface, *peer));
+}
+
 void answer_questions(Socket fd, Address& from, Address& group, const Records& records, const char* packet,
                       size_t size) {
     if (size < sizeof(mdns_header_t) || (mdns_ntohs(packet + 2) & 0xf800))
@@ -137,7 +146,7 @@ void advertise(const Interface& iface, const std::string& hostname, std::uint16_
         from.size = sizeof(from.storage);
         const auto n =
             recvfrom(socket.fd, packet.data(), static_cast<int>(packet.size()), 0, from.ptr(), &from.size);
-        if (n > 0)
+        if (n > 0 && from_link(iface, from))
             answer_questions(socket.fd, from, group, records, packet.data(), static_cast<size_t>(n));
         if (std::chrono::steady_clock::now() >= next) {
             response(socket.fd, group, records, 1, 120);

@@ -1,6 +1,7 @@
 #include "dashboard/fleet.hpp"
 #include "dashboard_assets.hpp"
 #include <httplib.h>
+#include "fleet/peer.hpp"
 #include <charconv>
 #include <csignal>
 #include <future>
@@ -52,6 +53,7 @@ int run(const std::vector<std::string>& args) {
     usage::fleet::History history(usage::fleet::history_path(true));
     Fleet fleet(history);
     httplib::Server http;
+    http.set_accept_handler([](socket_t socket) { return usage::fleet::local_connection(socket); });
     http.new_task_queue = [] { return new httplib::ThreadPool(2, 8, 64); };
     http.set_read_timeout(5s);
     http.set_write_timeout(10s);

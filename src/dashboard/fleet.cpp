@@ -8,24 +8,47 @@ using fleet::Clock;
 using Json = nlohmann::json;
 constexpr auto discovery_timeout = 20s;
 
-bool valid_usage(const Json& value) {
-    if (!value.is_object() || !value.contains("device_id") || !value["device_id"].is_string() ||
-        !value.contains("users") || !value["users"].is_array())
-        return false;
+} // namespace
+
+Json usage_response(const Json& value) {
+    auto text = [](const Json& object, const char* key) {
+        const auto it = object.find(key);
+        return it != object.end() && it->is_string();
+    };
+    if (!value.is_object() || !text(value, "device_id") || !value.contains("users") ||
+        !value["users"].is_array())
+        return nullptr;
+    Json users = Json::array();
     for (const auto& u : value["users"]) {
-        if (!u.is_object() || !u.contains("user_id") || !u["user_id"].is_string() ||
-            (u.contains("username") && !u["username"].is_string()) || !u.contains("last_seen_at") ||
-            !u["last_seen_at"].is_number_integer() || !u.contains("providers"))
-            return false;
+        if (!u.is_object() || !text(u, "user_id") || (u.contains("username") && !text(u, "username")) ||
+            !u.contains("last_seen_at") || !u["last_seen_at"].is_number_integer() || !u.contains("providers") ||
+            !u["providers"].is_object())
+            return nullptr;
         if (u.contains("codex_resets") && !fleet::valid_resets(u["codex_resets"]))
-            return false;
+            return nullptr;
         const auto& p = u["providers"];
         if (!p.contains("codex") || !p.contains("claude") || !fleet::valid_provider(p["codex"]) ||
             !fleet::valid_provider(p["claude"]))
-            return false;
+            return nullptr;
+        Json user{{"user_id", u["user_id"]},
+                  {"last_seen_at", u["last_seen_at"]},
+                  {"providers", {{"codex", p["codex"]}, {"claude", p["claude"]}}}};
+        if (u.contains("username"))
+            user["username"] = u["username"];
+        if (u.contains("codex_resets"))
+            user["codex_resets"] = u["codex_resets"];
+        if (u.contains("history_seq") && u["history_seq"].is_number_integer())
+            user["history_seq"] = u["history_seq"];
+        users.push_back(std::move(user));
     }
-    return true;
+    Json result{{"device_id", value["device_id"]}, {"users", std::move(users)}};
+    for (const char* key : {"history_source", "history_error"})
+        if (text(value, key))
+            result[key] = value[key];
+    return result;
 }
+
+namespace {
 std::string fetch(const Endpoint& endpoint, Json& data, std::string& server_id) {
     httplib::Client client(endpoint.address, endpoint.port);
     client.set_connection_timeout(2s);
@@ -38,8 +61,10 @@ std::string fetch(const Endpoint& endpoint, Json& data, std::string& server_id) 
         return httplib::to_string(response.error());
     if (response->status != 200)
         return "HTTP " + std::to_string(response->status);
-    auto json = Json::parse(response->body, nullptr, false);
-    if (!valid_usage(json))
+    // Only validated fields are kept: the snapshot is later copied and serialized
+    // recursively, so arbitrary nesting from a LAN host must not survive.
+    auto json = usage_response(Json::parse(response->body, nullptr, false));
+    if (json.is_null())
         return "Invalid usage response";
     server_id = response->get_header_value("X-BarTab-Instance");
     data = std::move(json);

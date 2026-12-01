@@ -1,7 +1,9 @@
 #include "fleet/cache.hpp"
 #include "fleet/http.hpp"
 #include "fleet/platform.hpp"
+#include "fleet/peer.hpp"
 #include "host/fleet.hpp"
+#include "dashboard/fleet.hpp"
 #include <future>
 #include <iostream>
 #include <thread>
@@ -244,9 +246,68 @@ void publisher_test() {
     std::filesystem::remove(dir);
 #endif
 }
+Peer peer(const char* text) {
+    sockaddr_storage storage{};
+    auto* v4 = reinterpret_cast<sockaddr_in*>(&storage);
+    auto* v6 = reinterpret_cast<sockaddr_in6*>(&storage);
+    if (inet_pton(AF_INET, text, &v4->sin_addr) == 1)
+        v4->sin_family = AF_INET;
+    else if (inet_pton(AF_INET6, text, &v6->sin6_addr) == 1)
+        v6->sin6_family = AF_INET6;
+    return *peer_address(reinterpret_cast<const sockaddr*>(&storage));
+}
+bool local(const char* text) {
+    sockaddr_storage storage{};
+    auto* v4 = reinterpret_cast<sockaddr_in*>(&storage);
+    auto* v6 = reinterpret_cast<sockaddr_in6*>(&storage);
+    if (inet_pton(AF_INET, text, &v4->sin_addr) == 1)
+        v4->sin_family = AF_INET;
+    else if (inet_pton(AF_INET6, text, &v6->sin6_addr) == 1)
+        v6->sin6_family = AF_INET6;
+    return local_peer(reinterpret_cast<const sockaddr*>(&storage));
+}
+void peer_tests() {
+    for (const char* address : {"127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.254", "192.168.1.20",
+                                "169.254.7.7", "::1", "fe80::1", "fd12:3456::1", "::ffff:192.168.1.20"})
+        check(local(address), "loopback, private and link-local peers are local");
+    for (const char* address : {"8.8.8.8", "172.32.0.1", "2001:4860:4860::8888", "::ffff:8.8.8.8"})
+        check(!local(address), "internet peers are refused");
+    const Interface lan{"203.0.113.10", 1, false, 24}, global{"2001:db8:1:2::10", 1, true, 64};
+    check(on_link(lan, peer("203.0.113.99")) && !on_link(lan, peer("203.0.114.1")) &&
+              on_link(global, peer("2001:db8:1:2::99")) && !on_link(global, peer("2001:db8:1:3::1")) &&
+              !on_link(lan, peer("::ffff:203.0.114.1")) && !on_link({"203.0.113.10", 1, false, 0}, peer("8.8.8.8")),
+          "a public subnet is local only to machines on it");
+}
+
+void dashboard_response_tests() {
+    const std::string provider = R"({"status":"disabled","interval_seconds":60})";
+    const auto user = [&](const std::string& extra) {
+        return R"({"device_id":"lab","history_source":"x","users":[{"user_id":"1","last_seen_at":1,"history_seq":4,)"
+               R"("providers":{"codex":)" + provider + R"(,"claude":)" + provider + "}" + extra + "}]}";
+    };
+    // Deep nesting in an unchecked field once crashed the dashboard when it copied the snapshot.
+    const std::string deep = std::string(200000, '[') + std::string(200000, ']');
+    auto clean = dashboard::usage_response(nlohmann::json::parse(user(R"(,"extra":)" + deep)));
+    check(!clean.is_null() && !clean["users"][0].contains("extra") && clean["users"][0]["history_seq"] == 4 &&
+              clean["history_source"] == "x" && clean.dump().size() < 512,
+          "unknown agent fields are dropped");
+    clean = dashboard::usage_response(nlohmann::json::parse(
+        R"({"device_id":"lab","users":[{"user_id":"1","last_seen_at":1,"providers":{"codex":)" + provider +
+        R"(,"claude":)" + provider + R"(,"other":)" + deep + "}}]," + R"("extra":)" + deep + "}"));
+    check(!clean.is_null() && clean["users"][0]["providers"].size() == 2 && !clean.contains("extra"),
+          "unknown providers and top-level fields are dropped");
+    check(dashboard::usage_response(nlohmann::json::parse(
+              R"({"device_id":"lab","users":[{"user_id":"1","last_seen_at":1,"providers":{"codex":)" + deep +
+              R"(,"claude":)" + provider + "}}]}"))
+              .is_null(),
+          "a nested provider is rejected");
+}
+
 } // namespace
 int main() {
     try {
+        peer_tests();
+        dashboard_response_tests();
         cache_tests();
         history_tests();
         local_history_tests();
