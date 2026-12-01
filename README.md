@@ -59,6 +59,8 @@ cd BarTab
 
 You end up with one self-contained `bin\BarTab.exe`.
 
+Drag the widget along the taskbar to move it. It settles into the nearest free space between taskbar buttons. To resize it, drag its left or right edge; the pointer changes when you're over an edge, and the opposite edge stays put. The new position and width are saved when you release the mouse. With Settings open, moving and resizing are part of the preview and follow Save or Cancel.
+
 ### Linux
 
 It runs on X11, and on Wayland desktops (GNOME, KDE and so on) through XWayland. On Debian or Ubuntu:

@@ -1,5 +1,4 @@
 #include "linux/app.hpp"
-#include "linux/widget_resize.hpp"
 #include "host/platform.hpp"
 #include "host/settings_store.hpp"
 #include "host/startup.hpp"
@@ -26,8 +25,6 @@ constexpr float anchor_gap = 8.f;
 constexpr float window_radius = 12.f;
 // The settings window's top strip drags it, like a title bar.
 constexpr float drag_strip = 48.f;
-// A press that travels further than this, in DIPs, moves the widget.
-constexpr float drag_threshold = 4.f;
 constexpr auto hover_open_duration = std::chrono::milliseconds(200);
 constexpr auto hover_grace = std::chrono::milliseconds(200);
 constexpr auto tick_interval = std::chrono::milliseconds(500);
@@ -567,15 +564,14 @@ void App::widget_event(const x11::Event& event) {
     case Type::Enter:
     case Type::Motion:
         pointer_over_widget_ = true;
-        if (press_ && resize_edges_) {
+        if (press_ && press_->edges) {
             resize_widget_to(event.root_x, event.root_y);
             break;
         }
         if (press_ && event.buttons_held &&
-            (dragging_ || std::hypot(event.root_x - press_->root_x, event.root_y - press_->root_y) >
-                              drag_threshold * scale_)) {
-            if (!dragging_) {
-                dragging_ = true;
+            (press_->dragging || press_->past_threshold(event.root_x, event.root_y, scale_))) {
+            if (!press_->dragging) {
+                press_->dragging = true;
                 hide_hover(true);
             }
             drag_widget_to(event.root_x, event.root_y);
@@ -605,18 +601,16 @@ void App::widget_event(const x11::Event& event) {
     case Type::Press:
         if (event.button == 1) {
             hide_hover();
-            press_ = event;
-            resize_edges_ = widget_edges(event.x, event.y);
-            resize_start_ = widget_bounds_;
-            widget_cursor(resize_edges_);
-            if (resize_edges_)
+            press_ = WidgetPress{event.x, event.y, event.root_x, event.root_y, widget_bounds_,
+                                 widget_edges(event.x, event.y)};
+            widget_cursor(press_->edges);
+            if (press_->edges)
                 hide_hover(true);
         }
         break;
     case Type::Release:
-        if (event.button == 1 && press_ && resize_edges_) {
+        if (event.button == 1 && press_ && press_->edges) {
             resize_widget_to(event.root_x, event.root_y);
-            resize_edges_ = ResizeNone;
             press_.reset();
             save_position();
             if (!(popup_ && x_.visible(popup_) && settings_mode_)) {
@@ -628,11 +622,10 @@ void App::widget_event(const x11::Event& event) {
             widget_cursor(widget_edges(px - widget_bounds_.x, py - widget_bounds_.y));
             if (hover_pinned_)
                 show_hover();
-        } else if (event.button == 1 && dragging_) {
+        } else if (event.button == 1 && press_ && press_->dragging) {
             // Where it is let go counts: a quick flick out of a panel can
             // release before any motion outside it arrives.
             drag_widget_to(event.root_x, event.root_y);
-            dragging_ = false;
             press_.reset();
             save_position();
             if (hover_pinned_)
@@ -653,7 +646,7 @@ void App::widget_event(const x11::Event& event) {
 
 int App::widget_edges(int x, int y) const {
     return resize_edges(x, y, widget_bounds_.width, widget_bounds_.height,
-                        std::max(1, round(4.f * scale_)), dock_ != Dock::None);
+                        std::max(1, round(resize_grip * scale_)), dock_ != Dock::None);
 }
 
 void App::widget_cursor(int edges) {
@@ -673,23 +666,25 @@ void App::widget_cursor(int edges) {
 void App::resize_widget_to(int root_x, int root_y) {
     const auto width_range = preference_limits::widget_width;
     const auto height_range = preference_limits::widget_height;
-    auto bounds = resize_bounds(resize_start_, resize_edges_, root_x - press_->root_x,
+    const int edges = press_->edges;
+    const auto start = press_->start;
+    auto bounds = resize_bounds(start, edges, root_x - press_->root_x,
                                 root_y - press_->root_y,
                                 round((width_range.min + 2 * widget_pad_x) * scale_),
                                 round((width_range.max + 2 * widget_pad_x) * scale_),
                                 round(height_range.min * scale_), round(height_range.max * scale_));
     auto value = preferences_;
-    if (resize_edges_ & (ResizeLeft | ResizeRight)) {
+    if (edges & (ResizeLeft | ResizeRight)) {
         value.appearance.widget_width = width_range.clamp(round(bounds.width / scale_ - 2 * widget_pad_x));
         bounds.width = round((value.appearance.widget_width + 2 * widget_pad_x) * scale_);
-        if (resize_edges_ & ResizeLeft)
-            bounds.x = resize_start_.right() - bounds.width;
+        if (edges & ResizeLeft)
+            bounds.x = start.right() - bounds.width;
     }
-    if (resize_edges_ & (ResizeTop | ResizeBottom)) {
+    if (edges & (ResizeTop | ResizeBottom)) {
         value.appearance.widget_height = height_range.clamp(round(bounds.height / scale_));
         bounds.height = round(value.appearance.widget_height * scale_);
-        if (resize_edges_ & ResizeTop)
-            bounds.y = resize_start_.bottom() - bounds.height;
+        if (edges & ResizeTop)
+            bounds.y = start.bottom() - bounds.height;
     }
     saved_position_ = std::make_pair(bounds.x, bounds.y);
     if (popup_ && x_.visible(popup_) && settings_mode_) {
@@ -706,7 +701,7 @@ void App::resize_widget_to(int root_x, int root_y) {
 
 void App::show_hover() {
     hover_view_.set_system_light(light_theme());
-    if (resize_edges_)
+    if (press_ && press_->adjusting())
         return;
     // The context menu suppresses the card, pinned or not, until it closes.
     if (!preferences_.appearance.hover_enabled || !(hovered_ || hover_pinned_) || !widget_ ||

@@ -1,5 +1,6 @@
 #include "windows/app.hpp"
 #include "windows/platform.hpp"
+#include "host/settings_store.hpp"
 #include <dwmapi.h>
 #include <cmath>
 #include <fstream>
@@ -99,7 +100,7 @@ void App::finish_smoke_test() {
                           window_rect(primary_.window) == primary_.bounds;
     bool popup = false, sliders = false, visible = false, closed = false, recreated = false, hit_area = false,
          keyboard = false, idle = false;
-    bool hover_shown = false, hover_left = false, hover_click = false;
+    bool hover_shown = false, hover_left = false, hover_click = false, resized = false, dragged = false;
     bool settings_saved = false, settings_cancelled = false, settings_centered = false;
     if (embedded) {
         reset_widget();
@@ -115,9 +116,11 @@ void App::finish_smoke_test() {
                                primary_.bounds.y + MulDiv(point.y, primary_.bounds.height, widget_height)};
             hit_area = hit_area && WindowFromPoint(screen) == primary_.window;
         }
-        // Exercise the same click handler and slider notification used interactively.
+        // Exercise the same click handler and slider notification used interactively,
+        // in the middle: the side edges resize instead.
+        const auto middle = MAKELPARAM(primary_.bounds.width / 2, primary_.bounds.height / 2);
         const auto foreground = GetForegroundWindow();
-        SendMessageW(primary_.window, WM_MOUSEMOVE, 0, MAKELPARAM(2, 2));
+        SendMessageW(primary_.window, WM_MOUSEMOVE, 0, middle);
         hover_shown = IsWindowVisible(hover_) && GetForegroundWindow() == foreground;
         if (hover_shown) {
             UpdateWindow(hover_);
@@ -133,9 +136,9 @@ void App::finish_smoke_test() {
         SendMessageW(hover_, WM_TIMER, 1, 0);
         hover_left = grace && !IsWindowVisible(hover_);
         SetCursorPos(saved_pointer.x, saved_pointer.y);
-        SendMessageW(primary_.window, WM_MOUSEMOVE, 0, MAKELPARAM(2, 2));
-        SendMessageW(primary_.window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(2, 2));
-        SendMessageW(primary_.window, WM_LBUTTONUP, 0, MAKELPARAM(2, 2));
+        SendMessageW(primary_.window, WM_MOUSEMOVE, 0, middle);
+        SendMessageW(primary_.window, WM_LBUTTONDOWN, MK_LBUTTON, middle);
+        SendMessageW(primary_.window, WM_LBUTTONUP, 0, middle);
         hover_click = !IsWindowVisible(hover_);
         popup = popup_ && IsWindowVisible(popup_);
         if (popup) {
@@ -175,6 +178,43 @@ void App::finish_smoke_test() {
         UpdateWindow(primary_.window);
         idle = widget_frames_ + details_frames_ == before;
         visible = capture_widget(primary_.bounds, executable_directory() / L"widget-live.bmp");
+
+        // Press at `x` in the widget, move the pointer by `dx` and let go, as a user would.
+        const auto original = preferences_;
+        const auto drag = [&](int x, int dx) {
+            const auto from = primary_.bounds;
+            const int y = from.height / 2;
+            POINT saved{};
+            GetCursorPos(&saved);
+            SetCursorPos(from.x + x, from.y + y);
+            SendMessageW(primary_.window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
+            SetCursorPos(from.x + x + dx, from.y + y);
+            SendMessageW(primary_.window, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(x + dx, y));
+            SendMessageW(primary_.window, WM_LBUTTONUP, 0, MAKELPARAM(x + dx, y));
+            SetCursorPos(saved.x, saved.y);
+            return !press_ && !IsWindowVisible(popup_);
+        };
+        // Drag the left edge 40 DIPs outward: the widget widens from that side,
+        // keeps its right edge, saves the width and does not open details.
+        const auto start = primary_.bounds;
+        const int dpi = static_cast<int>(GetDpiForWindow(primary_.window));
+        const int grow = MulDiv(40, dpi, 96);
+        resized = drag(1, -grow) && primary_.bounds.right() == start.right() &&
+                  primary_.bounds.width > start.width &&
+                  std::abs(preferences_.appearance.widget_width - MulDiv(start.width + grow, 96, dpi)) <= 1 &&
+                  GetPrivateProfileIntW(L"Appearance", L"WidgetWidth", 0, settings_path_.c_str()) ==
+                      static_cast<UINT>(preferences_.appearance.widget_width);
+        apply_preferences(original);
+        // Drag from the middle toward the taskbar's left end: the widget follows,
+        // and the position that put it there is saved.
+        const auto taskbar = reader_.latest().primary.bounds;
+        const auto placed = primary_.bounds;
+        dragged = drag(placed.width / 2, taskbar.x + taskbar.width / 10 - placed.x) &&
+                  primary_.bounds.x < placed.x && preferences_.appearance.position < original.appearance.position &&
+                  GetPrivateProfileIntW(L"Appearance", L"Position", -1, settings_path_.c_str()) ==
+                      static_cast<UINT>(preferences_.appearance.position);
+        apply_preferences(original);
+        host::write_settings(settings_path_, original);
     }
     open_details(true);
     if (IsWindowVisible(popup_)) {
@@ -428,10 +468,12 @@ void App::finish_smoke_test() {
            << "\nSettings centered: " << settings_centered << "\nSettings saved: " << settings_saved
            << "\nSettings cancel: " << settings_cancelled << "\nHover without activation: " << hover_shown
            << "\nHover dismissed on leave: " << hover_left << "\nHover dismissed on click: " << hover_click
+           << "\nEdge resize: " << resized << "\nDrag along the taskbar: " << dragged
            << "\nVisible bar pixels: " << visible << "\nBounds: " << primary_.bounds.x << ','
            << primary_.bounds.y << ' ' << primary_.bounds.width << 'x' << primary_.bounds.height << '\n';
     const bool passed = embedded && popup && sliders && closed && recreated && hit_area && keyboard && idle &&
-                        visible && hover_shown && hover_left && hover_click && settings_centered &&
+                        visible && hover_shown && hover_left && hover_click && resized && dragged &&
+                        settings_centered &&
                         hover_pinned && hover_clear && hover_unpinned &&
                         settings_saved && settings_cancelled && unified && unified_edits && unified_cancel &&
                         compact_hover && providers_saved && providers_cancelled && claude_split &&

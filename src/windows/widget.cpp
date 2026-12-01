@@ -1,6 +1,8 @@
 #include "windows/app.hpp"
 #include "windows/platform.hpp"
 #include "windows/window_shape.hpp"
+#include "host/platform.hpp"
+#include "host/settings_store.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -14,6 +16,10 @@ constexpr float hover_open_start = 0.0f;
 // Room around the widget for the burst to rise and spread into, in DIPs.
 constexpr float confetti_rise = 300.f, confetti_spread = 300.f;
 constexpr int confetti_pieces = 250;
+float window_scale(HWND window) {
+    const UINT dpi = GetDpiForWindow(window);
+    return dpi ? dpi / 96.f : 1.f;
+}
 } // namespace
 
 LRESULT CALLBACK App::widget_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
@@ -27,7 +33,25 @@ LRESULT CALLBACK App::widget_proc(HWND window, UINT message, WPARAM w, LPARAM l)
             return 1;
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
+        case WM_SETCURSOR:
+            if (LOWORD(l) == HTCLIENT) {
+                POINT point{};
+                GetCursorPos(&point);
+                ScreenToClient(window, &point);
+                if (widget_edges(window, point.x, point.y)) {
+                    SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                    return TRUE;
+                }
+            }
+            break;
         case WM_MOUSEMOVE:
+            if (app->press_ && app->press_window_ == window) {
+                // The window moves under the pointer, so follow it on the screen.
+                POINT pointer{};
+                GetCursorPos(&pointer);
+                app->drag_widget(pointer.x, pointer.y);
+                return 0;
+            }
             if (app->active_widget_ != window) {
                 app->active_widget_ = window;
                 if (app->hovered_) {
@@ -39,6 +63,11 @@ LRESULT CALLBACK App::widget_proc(HWND window, UINT message, WPARAM w, LPARAM l)
                 KillTimer(app->hover_, 1);
                 TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, window, 0};
                 TrackMouseEvent(&tracking);
+            }
+            // The card stays out of the way of a resize edge.
+            if (widget_edges(window, static_cast<short>(LOWORD(l)), static_cast<short>(HIWORD(l)))) {
+                app->hide_hover();
+                return 0;
             }
             if (app->preferences_.appearance.hover_enabled && !app->hovered_ &&
                 !(w & (MK_LBUTTON | MK_RBUTTON))) {
@@ -60,22 +89,33 @@ LRESULT CALLBACK App::widget_proc(HWND window, UINT message, WPARAM w, LPARAM l)
         case WM_LBUTTONDOWN:
             app->hide_hover();
             SetCapture(window);
+            app->press_widget(window, static_cast<short>(LOWORD(l)), static_cast<short>(HIWORD(l)));
             return 0;
         case WM_LBUTTONUP: {
             if (GetCapture() != window)
                 return 0;
-            ReleaseCapture();
+            // Letting go of a drag or resize does not open details.
             RECT bounds{};
             GetClientRect(window, &bounds);
             const POINT point{static_cast<short>(LOWORD(l)), static_cast<short>(HIWORD(l))};
-            if (PtInRect(&bounds, point))
+            if (app->release_widget() && PtInRect(&bounds, point))
                 app->open_details();
             return 0;
         }
+        case WM_CAPTURECHANGED:
+            // Capture taken away mid-press, such as by a window coming forward.
+            if (app->press_ && app->press_window_ == window)
+                app->release_widget();
+            return 0;
         case WM_RBUTTONUP:
-            app->show_menu();
+            if (!(app->press_ && app->press_->adjusting()))
+                app->show_menu();
             return 0;
         case WM_NCDESTROY:
+            if (app->press_window_ == window) {
+                app->press_.reset();
+                app->press_window_ = nullptr;
+            }
             app->hide_hover(true);
             if (app->primary_.window == window) {
                 app->primary_.window = nullptr;
@@ -177,8 +217,10 @@ void App::unpin_hover() {
 void App::show_hover() {
     const auto& anchor_widget = active();
     const auto& widget_bounds = anchor_widget.bounds;
-    // The context menu suppresses the card, pinned or not, until it closes.
+    // The context menu suppresses the card, pinned or not, until it closes, and
+    // a drag or resize until it is let go.
     if (!preferences_.appearance.hover_enabled || !(hovered_ || hover_pinned_) || menu_open_ ||
+        (press_ && press_->adjusting()) ||
         !IsWindowVisible(anchor_widget.window) || widget_bounds.empty())
         return;
     if (!hover_) {
@@ -456,6 +498,119 @@ void App::paint_widget(HWND window) {
         ++widget_frames_;
     }
     EndPaint(window, &paint);
+}
+
+int App::widget_edges(HWND window, int x, int y) {
+    RECT bounds{};
+    GetClientRect(window, &bounds);
+    const int grip = std::max(1, static_cast<int>(std::lround(resize_grip * window_scale(window))));
+    // Docked in the taskbar: only the sides resize.
+    return resize_edges(x, y, bounds.right, bounds.bottom, grip, true);
+}
+
+void App::press_widget(HWND window, int x, int y) {
+    const TaskbarWidget* widget = primary_.window == window ? &primary_ : nullptr;
+    for (const auto& other : secondary_)
+        if (other.window == window)
+            widget = &other;
+    POINT pointer{};
+    GetCursorPos(&pointer);
+    press_ = WidgetPress{x, y, pointer.x, pointer.y, widget ? widget->bounds : Rect{}, widget_edges(window, x, y)};
+    press_window_ = window;
+    press_position_ = preferences_.appearance.position;
+    if (press_->edges)
+        hide_hover(true);
+}
+
+// As on Linux, the pressed point stays under the pointer, and a resize keeps the
+// opposite edge where it was. The widget can only sit in free taskbar space at a
+// whole-percent position, so it goes to the one that comes closest.
+void App::drag_widget(int screen_x, int screen_y) {
+    auto& press = *press_;
+    if (press.start.empty())
+        return;
+    const float scale = window_scale(press_window_);
+    if (press.edges) {
+        // Captured, the window gets no WM_SETCURSOR.
+        SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+        const auto range = preference_limits::widget_width;
+        const auto target = resize_bounds(press.start, press.edges, screen_x - press.root_x, 0,
+                                          static_cast<int>(std::lround(range.min * scale)),
+                                          static_cast<int>(std::lround(range.max * scale)), press.start.height,
+                                          press.start.height);
+        place_dragged(target, range.clamp(static_cast<int>(std::lround(target.width / scale))));
+        return;
+    }
+    if (!press.dragging) {
+        if (!press.past_threshold(screen_x, screen_y, scale))
+            return;
+        press.dragging = true;
+        hide_hover(true);
+    }
+    auto target = press.start;
+    target.x = screen_x - press.x;
+    place_dragged(target, preferences_.appearance.widget_width);
+}
+
+// Of the positions that put the widget's anchored edge nearest the target's
+// (the right edge while resizing from the left, otherwise the left), the one
+// nearest the starting position wins, so a widget held against the tray at 100%
+// stays there.
+void App::place_dragged(Rect target, int width) {
+    const auto taskbars = reader_.latest();
+    const auto taskbar = GetParent(press_window_);
+    const Snapshot* snapshot = taskbars.primary.taskbar == taskbar ? &taskbars.primary : nullptr;
+    for (const auto& other : taskbars.secondary)
+        if (other.taskbar == taskbar)
+            snapshot = &other;
+    if (!snapshot || !snapshot->error.empty())
+        return;
+    const float scale = (snapshot->dpi ? snapshot->dpi : 96) / 96.f;
+    const bool right = press_->edges & ResizeLeft;
+    auto value = preferences_;
+    auto& appearance = value.appearance;
+    appearance.widget_width = width;
+    std::pair<int, int> best{std::numeric_limits<int>::max(), 0};
+    for (int position = preference_limits::position.min; position <= preference_limits::position.max; ++position) {
+        auto trial = appearance;
+        trial.position = position;
+        const auto bounds = ui::place_widget(trial, snapshot->bounds, snapshot->occupied, scale);
+        if (bounds.empty())
+            continue;
+        const std::pair<int, int> score{right ? std::abs(bounds.right() - target.right())
+                                              : std::abs(bounds.x - target.x),
+                                        std::abs(position - press_position_)};
+        if (score < best) {
+            best = score;
+            appearance.position = position;
+        }
+    }
+    // In settings, the drag is part of the edit that Save or Cancel ends, and
+    // the sliders follow it.
+    if (popup_ && IsWindowVisible(popup_) && settings_mode_) {
+        preview_settings(value);
+        details_view_.set_preferences(preferences_);
+        render_details(details_pointer_);
+    } else {
+        apply_preferences(value);
+    }
+}
+
+bool App::release_widget() {
+    const auto window = press_window_;
+    const bool adjusted = press_ && press_->adjusting();
+    press_.reset();
+    press_window_ = nullptr;
+    if (window && GetCapture() == window)
+        ReleaseCapture();
+    if (!adjusted)
+        return true;
+    if (!(popup_ && IsWindowVisible(popup_) && settings_mode_) &&
+        !host::write_settings(settings_path_, preferences_))
+        host::log("Could not save the widget's moved or resized preferences.");
+    if (hover_pinned_)
+        show_hover();
+    return false;
 }
 
 void App::present_layered(HWND window, const ui::Pixels& pixels) {

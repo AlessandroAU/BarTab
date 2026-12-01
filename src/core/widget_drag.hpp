@@ -1,10 +1,17 @@
 #pragma once
 #include "core/usage.hpp"
 #include <algorithm>
+#include <cmath>
 
-namespace usage::linux_host {
+namespace usage {
+// Pointer handling shared by the widget hosts. A left press on a resize edge
+// resizes the widget; elsewhere it moves the widget once the pointer travels
+// past the drag threshold, and is a click otherwise. Distances are in DIPs.
+inline constexpr float drag_threshold = 4.f, resize_grip = 4.f;
+
 enum ResizeEdge { ResizeNone = 0, ResizeLeft = 1, ResizeRight = 2, ResizeTop = 4, ResizeBottom = 8 };
 
+// A docked widget takes its height from the panel, so only its sides resize.
 inline int resize_edges(int x, int y, int width, int height, int grip, bool docked) {
     if (x < 0 || y < 0 || x >= width || y >= height)
         return ResizeNone;
@@ -30,4 +37,23 @@ inline Rect resize_bounds(Rect start, int edges, int dx, int dy,
     }
     return result;
 }
-} // namespace usage::linux_host
+
+// A left press on the widget, from the button going down until it comes up.
+struct WidgetPress {
+    // Where it was pressed, in the widget and on the screen.
+    int x{}, y{}, root_x{}, root_y{};
+    // The widget's bounds when pressed.
+    Rect start{};
+    // The resize edges under the press; none moves the widget or clicks it.
+    int edges{};
+    bool dragging{};
+    // Resizing or moving rather than clicking; the hover card stays hidden.
+    bool adjusting() const {
+        return edges || dragging;
+    }
+    // Whether the pointer at (to_x, to_y) has travelled far enough to move the widget.
+    bool past_threshold(int to_x, int to_y, float scale) const {
+        return std::hypot(to_x - root_x, to_y - root_y) > drag_threshold * scale;
+    }
+};
+} // namespace usage

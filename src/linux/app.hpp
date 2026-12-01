@@ -1,5 +1,6 @@
 #pragma once
 #include "core/settings_edit.hpp"
+#include "core/widget_drag.hpp"
 #include "host/providers.hpp"
 #include "host/updater.hpp"
 #include "linux/x11.hpp"
@@ -81,10 +82,8 @@ class App {
     // A left press on the widget becomes a click on release, or a drag once the
     // pointer travels; the widget then follows it, anywhere on the monitor,
     // including over a desktop panel.
-    std::optional<x11::Event> press_;
-    bool dragging_{};
-    int resize_edges_{};
-    Rect resize_start_{};
+    // A press on an edge resizes it instead.
+    std::optional<WidgetPress> press_;
 
     bool hovered_{};
     // Settings keep the hover card open beside the widget as a live preview.

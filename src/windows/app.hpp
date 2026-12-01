@@ -3,12 +3,14 @@
 #include "windows/frame_clock.hpp"
 #include "windows/session_state.hpp"
 #include "core/settings_edit.hpp"
+#include "core/widget_drag.hpp"
 #include "host/providers.hpp"
 #include "host/simulated_update.hpp"
 #include "ui/raylib_renderer.hpp"
 #include <shellapi.h>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <unordered_set>
 
 namespace usage::windows {
@@ -107,6 +109,13 @@ class App {
     TaskbarWidget primary_;
     std::vector<TaskbarWidget> secondary_;
     HWND active_widget_{};
+    // A left press on a widget becomes a click on release, or a drag along its
+    // taskbar once the pointer travels; on a side edge it resizes the widget
+    // instead, the taskbar setting its height. Every widget shares the width and
+    // position preferences, which the drag sets.
+    std::optional<WidgetPress> press_;
+    HWND press_window_{};
+    int press_position_{};
     NOTIFYICONDATAW tray_{};
     UINT taskbar_created_{};
     // Explorer's shell hook: top-level windows coming and going move taskbar
@@ -182,6 +191,15 @@ class App {
     void update_power();
     void recover_session();
     void paint_widget(HWND window);
+    // The resize edges under a point in the widget's client area.
+    static int widget_edges(HWND window, int x, int y);
+    void press_widget(HWND window, int x, int y);
+    // Follows the pointer, in screen coordinates, with a drag or resize.
+    void drag_widget(int screen_x, int screen_y);
+    // Sets the width and the position that place the widget nearest `target`.
+    void place_dragged(Rect target, int width);
+    // Ends the press, saving a drag or resize; returns whether it was a click.
+    bool release_widget();
     float popup_scale() const;
     void close_details();
     void render_details(ClayWidgets_Input input);
