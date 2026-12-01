@@ -25,6 +25,14 @@ int main() {
         result = usage::parse_codex_limits(
             R"({"rateLimits":{"primary":{"usedPercent":20},"credits":{"balance":[],"unlimited":"yes","hasCredits":null}},"rateLimitResetCredits":{"availableCount":-1}})");
         check(!result.unlimited_credits && !result.has_credits && !result.available_resets);
+        result = usage::parse_codex_limits(
+            R"({"rateLimits":{"primary":{"usedPercent":20}},"rateLimitResetCredits":{"availableCount":5,"credits":[{"status":"available","resetType":"codexRateLimits","title":"Earned reset","description":"Weekly grant","grantedAt":1700000000,"expiresAt":1800000000},{"status":"available","expiresAt":null},{"status":"redeemed","expiresAt":"invalid"}]}})");
+        check(result.available_resets == 5 && result.reset_credits && result.reset_credits->size() == 3);
+        const auto& credit = result.reset_credits->front();
+        check(credit.status == "available" && credit.type == "codexRateLimits" &&
+              credit.title == "Earned reset" && credit.description == "Weekly grant" &&
+              credit.granted_at == 1700000000 && credit.expires_at == 1800000000);
+        check(result.reset_credits->at(1).expires_at == 0 && !result.reset_credits->at(2).expires_at);
         for (const char* invalid :
              {"{}", R"({"rateLimits":{"primary":null}})",
               R"({"rateLimits":{"primary":{"usedPercent":"15"}}})",

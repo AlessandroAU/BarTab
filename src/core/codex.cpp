@@ -39,6 +39,28 @@ AccountUsage parse_codex_limits(std::string_view source) {
             if (count >= 0 && count <= 2147483647)
                 result.available_resets = static_cast<int>(count);
         }
+        if (resets.contains("credits") && resets["credits"].is_array()) {
+            auto& credits = result.reset_credits.emplace();
+            for (const auto& entry : resets["credits"]) {
+                if (!entry.is_object())
+                    continue;
+                auto text = [&](const char* key) -> std::string {
+                    const auto it = entry.find(key);
+                    return it != entry.end() && it->is_string() ? it->get<std::string>() : "";
+                };
+                auto date = [&](const char* key) -> std::optional<std::int64_t> {
+                    const auto it = entry.find(key);
+                    if (it != entry.end() && it->is_number_integer() && *it > 0 && *it <= 253402300799LL)
+                        return it->get<std::int64_t>();
+                    return {};
+                };
+                ResetCredit credit{text("status"),      text("resetType"), text("title"),
+                                   text("description"), date("grantedAt"), date("expiresAt")};
+                if (entry.contains("expiresAt") && entry["expiresAt"].is_null())
+                    credit.expires_at = 0;
+                credits.push_back(std::move(credit));
+            }
+        }
     }
     for (const char* key : {"primary", "secondary"}) {
         if (!bucket->contains(key) || (*bucket)[key].is_null())

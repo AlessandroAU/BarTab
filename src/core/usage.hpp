@@ -34,6 +34,12 @@ struct Allowance {
     int remaining{};
     std::int64_t resets_at{};
 };
+struct ResetCredit {
+    std::string status, type, title, description;
+    std::optional<std::int64_t> granted_at;
+    // Missing means unreported. Zero represents an explicit non-expiring credit.
+    std::optional<std::int64_t> expires_at;
+};
 struct AccountUsage {
     bool installed{true};
     std::vector<Allowance> windows;
@@ -45,6 +51,7 @@ struct AccountUsage {
     bool unlimited_credits{};
     std::optional<bool> has_credits;
     std::optional<int> available_resets;
+    std::optional<std::vector<ResetCredit>> reset_credits;
 };
 
 // Labels of the windows that reset between two readings of one account: the
