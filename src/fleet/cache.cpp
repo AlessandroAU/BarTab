@@ -92,6 +92,19 @@ bool Cache::publish(const std::string& id, const std::string& name, std::string_
     auto previous = users_.find(id);
     if (previous != users_.end() && previous->second.accepted > accepted)
         return false;
+    if (history_ && !withdrawn) {
+        try {
+            // Heartbeats publish the same provider snapshots every five seconds.
+            if (previous != users_.end() && previous->second.row.contains("history_seq") &&
+                previous->second.row.at("providers") == row.at("providers"))
+                row["history_seq"] = previous->second.row.at("history_seq");
+            else
+                row["history_seq"] = history_->record(id, row.at("providers"));
+            history_error_.clear();
+        } catch (const std::exception& e) {
+            history_error_ = e.what();
+        }
+    }
     users_.insert_or_assign(id, Reading{accepted, now, withdrawn ? Json(nullptr) : std::move(row)});
     return true;
 }
@@ -121,6 +134,27 @@ nlohmann::json Cache::read(std::string_view id, std::time_t now) {
     }
     if (!id.empty())
         return nullptr;
-    return Json{{"device_id", device_}, {"users", std::move(rows)}};
+    Json result{{"device_id", device_}, {"users", std::move(rows)}};
+    if (history_)
+        result["history_source"] = history_->source;
+    if (!history_error_.empty())
+        result["history_error"] = history_error_;
+    return result;
+}
+
+void Cache::open_history(const std::filesystem::path& path) {
+    try {
+        history_ = std::make_unique<AgentHistory>(path);
+    } catch (const std::exception& e) {
+        history_error_ = e.what();
+    }
+}
+nlohmann::json Cache::history_page(const std::string& user, std::int64_t after) {
+    std::lock_guard lock(mutex_);
+    const auto it = users_.find(user);
+    if (!history_ || it == users_.end() || it->second.row.is_null() ||
+        std::time(nullptr) - it->second.last_seen > 86400)
+        return nullptr;
+    return history_->page(user, after);
 }
 } // namespace usage::fleet

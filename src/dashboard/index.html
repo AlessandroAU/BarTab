@@ -11,10 +11,11 @@
 <body>
   <header class="nav"><div class="wrap navbar">
     <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>BarTab</div>
-    <span class="section-name">Fleet console</span>
+    <nav class="section-name view-links" aria-label="Dashboard views"><a id="live-link" href="#live">Fleet</a><a id="history-link" href="#history">History</a></nav>
     <span class="connection" id="connection" role="status">Connecting</span>
   </div></header>
   <main class="wrap">
+    <div id="live-view">
     <div class="title-row"><h1>Fleet overview</h1><span id="updated"></span></div>
     <div id="notice" role="status" hidden></div>
     <div class="metrics" aria-label="Fleet summary" role="group">
@@ -51,6 +52,22 @@
       <div class="table-footer"><span id="range" role="status"></span>
         <div class="pager" id="pager" hidden><button id="prev">Previous</button><button id="next">Next</button></div>
         <a href="/api/fleet">View fleet JSON</a>
+      </div>
+    </section>
+    </div>
+    <section id="history-view" hidden aria-labelledby="history-heading">
+      <div class="title-row"><h1 id="history-heading">Usage history</h1></div>
+      <div class="ledger history-panel">
+        <div class="toolbar"><h2>Allowance remaining</h2>
+          <div class="filters"><select id="history-series" aria-label="Machine, account and allowance window"></select>
+            <select id="history-days" aria-label="History period"><option value="1">Last 24 hours</option>
+              <option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></div>
+        </div>
+        <p id="history-message" role="status"></p>
+        <div id="history-chart"></div>
+        <details id="history-details" hidden><summary>Readings by interval</summary>
+          <table><thead><tr><th>Interval start</th><th>Lowest</th><th>Highest</th><th>Samples</th></tr></thead>
+            <tbody id="history-values"></tbody></table></details>
       </div>
     </section>
   </main>

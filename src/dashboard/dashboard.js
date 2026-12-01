@@ -181,6 +181,7 @@ function detailRow(row) {
         detailField(info, "Account last seen", when(u.last_seen_at));
     }
     panel.append(info);
+    if (m.history_error) panel.append(node("p", "warning", "History sync: " + m.history_error));
     if (u) {
         const data = node("div", "provider-details");
         for (const key of providers) {
@@ -351,3 +352,101 @@ async function refresh() {
     } finally { window.setTimeout(refresh, 5000); }
 }
 refresh();
+
+let historyRequest = 0;
+let historyTimer;
+const seriesPicker = byId("history-series");
+const daysPicker = byId("history-days");
+
+function drawHistory(trend) {
+    const chart = byId("history-chart"), values = byId("history-values");
+    const intervals = new Map(trend.buckets.map(b => [b.index, b]));
+    const bars = node("div", "history-bars");
+    bars.setAttribute("aria-hidden", "true"); // The interval table provides exact values.
+    for (let i = 0; i < 24; ++i) {
+        const b = intervals.get(i);
+        const start = when(trend.start + i * trend.bucket_seconds);
+        const slot = node("div", "history-slot");
+        const tr = node("tr");
+        for (const text of [start, b ? b.min + "%" : "—", b ? b.max + "%" : "—", b?.count || 0])
+            tr.append(node("td", "", text));
+        values.append(tr);
+        if (b) {
+            const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            svg.setAttribute("viewBox", "0 0 10 102");
+            svg.setAttribute("preserveAspectRatio", "none");
+            for (const [value, color] of [[b.max, "#94c9bd"], [b.min, "#08665e"]]) {
+                const rect = document.createElementNS(svg.namespaceURI, "rect");
+                rect.setAttribute("width", "10");
+                rect.setAttribute("y", String(100 - value));
+                rect.setAttribute("height", String(value + 1));
+                rect.setAttribute("fill", color);
+                svg.append(rect);
+            }
+            slot.append(svg);
+        }
+        slot.title = start + (b ? " · " + b.min + "–" + b.max + "% remaining · " + b.count + " samples" : " · No readings");
+        bars.append(slot);
+    }
+    const axis = node("div", "history-axis");
+    axis.append(node("span", "", when(trend.start)), node("span", "", when(trend.end)));
+    chart.append(bars, axis);
+}
+
+async function historyJson(path) {
+    const response = await fetch(path, {cache: "no-store", signal: AbortSignal.timeout(8000)});
+    if (!response.ok) throw Error("HTTP " + response.status);
+    return response.json();
+}
+async function loadHistory() {
+    clearTimeout(historyTimer);
+    const request = ++historyRequest;
+    const message = byId("history-message");
+    try {
+        const series = await historyJson("/api/history/series");
+        if (request !== historyRequest) return;
+        const previous = seriesPicker.value;
+        seriesPicker.replaceChildren(...series.map(s => {
+            const account = s.username && s.username !== s.user_id ? s.username + " (" + s.user_id + ")" : s.user_id;
+            return new Option([s.device, account, s.provider, s.window].join(" · "), String(s.id));
+        }));
+        if (series.some(s => String(s.id) === previous)) seriesPicker.value = previous;
+        const trend = series.length ? await historyJson("/api/history/trend?" +
+            new URLSearchParams({series: seriesPicker.value, days: daysPicker.value})) : null;
+        if (request !== historyRequest) return;
+        byId("history-chart").replaceChildren();
+        byId("history-values").replaceChildren();
+        byId("history-details").hidden = !trend?.buckets.length;
+        if (!trend) message.textContent = "Waiting for an agent with recorded usage history.";
+        else if (!trend.buckets.length) message.textContent = "No readings in this period.";
+        else {
+            const count = trend.buckets.reduce((n, b) => n + b.count, 0);
+            const low = Math.min(...trend.buckets.map(b => b.min)), high = Math.max(...trend.buckets.map(b => b.max));
+            message.textContent = count + (count === 1 ? " sample" : " samples") + " · Lowest " + low +
+                "% · Highest " + high + "% · Dark bars show the low for each interval, light bars show the high.";
+            drawHistory(trend);
+        }
+    } catch {
+        if (request === historyRequest) {
+            message.textContent = "Could not load usage history. Retrying automatically.";
+            byId("history-chart").replaceChildren();
+            byId("history-details").hidden = true;
+        }
+    } finally {
+        if (request === historyRequest) historyTimer = setTimeout(loadHistory, 30000);
+    }
+}
+function selectView() {
+    const history = location.hash === "#history";
+    byId("live-view").hidden = history;
+    byId("history-view").hidden = !history;
+    byId("live-link").setAttribute("aria-current", history ? "false" : "page");
+    byId("history-link").setAttribute("aria-current", history ? "page" : "false");
+    clearTimeout(historyTimer);
+    ++historyRequest;
+    if (history) loadHistory();
+}
+seriesPicker.addEventListener("change", loadHistory);
+daysPicker.addEventListener("change", loadHistory);
+window.addEventListener("hashchange", selectView);
+selectView();

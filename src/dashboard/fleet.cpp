@@ -45,6 +45,48 @@ std::string fetch(const Endpoint& endpoint, Json& data, std::string& server_id) 
     data = std::move(json);
     return {};
 }
+
+std::string sync_history(const Endpoint& endpoint, const Json& data, fleet::History& history,
+                         const std::atomic<bool>& stopping) {
+    const auto source = data.value("history_source", std::string{});
+    auto error = data.value("history_error", std::string{});
+    if (source.empty())
+        return error; // Older agents still serve live usage.
+    if (source.size() != 32 || source.find_first_not_of("0123456789abcdef") != std::string::npos)
+        return "Invalid history source";
+    httplib::Client client(endpoint.address, endpoint.port);
+    client.set_connection_timeout(2s);
+    client.set_read_timeout(2s);
+    client.set_max_timeout(4s);
+    client.set_payload_max_length(8 * 1024 * 1024);
+    for (const auto& account : data.at("users")) {
+        const auto& user = account.at("user_id").get_ref<const std::string&>();
+        try {
+            auto after = history.cursor(source, user);
+            if (account.value<std::int64_t>("history_seq", -1) == after)
+                continue;
+            for (int page = 0; page < 4 && !stopping; ++page) {
+                auto res = client.Get("/v1/users/" + httplib::encode_path_component(user) +
+                                      "/history?after=" + std::to_string(after));
+                if (!res || res->status != 200) {
+                    error = "Could not fetch account history";
+                    break;
+                }
+                auto batch = Json::parse(res->body);
+                history.import(source, data.at("device_id"), user, account.value("username", user), after,
+                               batch);
+                if (batch.at("rows").size() < 256)
+                    break;
+                after = batch.at("rows").back().at("seq").get<std::int64_t>();
+            }
+        } catch (const std::exception& e) {
+            error = e.what();
+        }
+        if (stopping)
+            break;
+    }
+    return error;
+}
 } // namespace
 
 void Fleet::observe(Endpoint endpoint) {
@@ -97,6 +139,14 @@ void Fleet::poll_agents(const std::atomic<bool>& stopping) {
         } catch (const std::exception& e) {
             error = e.what();
         }
+        std::string history_error;
+        if (error.empty()) {
+            try {
+                history_error = sync_history(*endpoint, data, history_, stopping);
+            } catch (const std::exception& e) {
+                history_error = e.what();
+            }
+        }
         std::lock_guard lock(mutex_);
         auto it = machines_.find(endpoint->authority());
         if (it == machines_.end() || it->second.endpoint.instance != endpoint->instance)
@@ -108,6 +158,7 @@ void Fleet::poll_agents(const std::atomic<bool>& stopping) {
         m.error = std::move(error);
         if (m.error.empty()) {
             m.server_id = std::move(server_id);
+            m.history_error = std::move(history_error);
             m.usage = std::move(data);
             m.last_success = m.last_poll;
         }
@@ -142,6 +193,7 @@ Json Fleet::snapshot() {
                             {"last_poll_at", m.last_poll},
                             {"last_success_at", m.last_success},
                             {"error", m.error},
+                            {"history_error", m.history_error},
                             {"usage", m.usage}});
     }
     return {{"machines", std::move(machines)}, {"discovery_error", discovery_error_}};

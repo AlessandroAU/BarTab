@@ -77,6 +77,43 @@ void cache_tests() {
     check(cache.read({}, now + 86401)["users"].size() == 1, "expiry");
 }
 
+void history_tests() {
+    AgentHistory agent(":memory:");
+    History mirror(":memory:");
+    const auto now = std::time(nullptr);
+    nlohmann::json providers = {{"codex", {{"status","ok"}, {"last_success_at",now-10},
+                                          {"windows", {{{"label","Weekly"},{"remaining_percent",0}}}}}}};
+    agent.record("alice", providers);
+    agent.record("alice", providers);
+    providers["codex"]["last_success_at"] = now;
+    providers["codex"]["windows"][0]["remaining_percent"] = 100;
+    providers["codex"]["status"] = "stale";
+    agent.record("alice", providers);
+    check(agent.page("alice",0)["rows"].size() == 1, "skip stale readings and repeated heartbeats");
+    providers["codex"]["status"] = "ok";
+    agent.record("alice", providers);
+    agent.record("bob", providers);
+    auto page = agent.page("alice", 0);
+    check(page["rows"].size() == 2, "account-scoped journal");
+    auto invalid = page;
+    invalid["rows"][1]["remaining_percent"] = 101;
+    bool failed = false;
+    try {
+        mirror.import(agent.source, "lab", "alice", "Alice", 0, invalid);
+    } catch (const std::runtime_error&) {
+        failed = true;
+    }
+    check(failed && mirror.cursor(agent.source, "alice") == 0 && mirror.series().empty(),
+          "failed import rolls back readings and cursor together");
+    mirror.import(agent.source, "lab", "alice", "Alice", 0, page);
+    mirror.import(agent.source, "lab", "alice", "Alice", 0, page);
+    const auto series = mirror.series();
+    auto buckets = mirror.trend(series.at(0).at("id"), 1, now)["buckets"];
+    check(series.size() == 1 && buckets.size() == 1 && buckets[0]["min"] == 0 &&
+              buckets[0]["max"] == 100 && buckets[0]["count"] == 2,
+          "replayed pages preserve exact observed range and count");
+}
+
 void check_http(Cache& cache, const std::string& id) {
     httplib::Server http;
     configure_http(http, cache);
@@ -166,6 +203,7 @@ void publisher_test() {
 int main() {
     try {
         cache_tests();
+        history_tests();
         publisher_test();
         return 0;
     } catch (const std::exception& ex) {

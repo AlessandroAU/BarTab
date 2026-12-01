@@ -49,7 +49,8 @@ int run(const std::vector<std::string>& args) {
     if (parsed.ec != std::errc{} || parsed.ptr != end || port < 0 || port > 65535 || host.empty())
         throw std::runtime_error("Invalid dashboard listen address: " + listen);
 
-    Fleet fleet;
+    usage::fleet::History history(usage::fleet::history_path(true));
+    Fleet fleet(history);
     httplib::Server http;
     http.new_task_queue = [] { return new httplib::ThreadPool(2, 8, 64); };
     http.set_read_timeout(5s);
@@ -63,6 +64,21 @@ int run(const std::vector<std::string>& args) {
     http.Get("/", [](const auto&, auto& r) { r.set_content(assets::html, "text/html; charset=utf-8"); });
     http.Get("/dashboard.css", [](const auto&, auto& r) { r.set_content(assets::css, "text/css"); });
     http.Get("/dashboard.js", [](const auto&, auto& r) { r.set_content(assets::js, "text/javascript"); });
+    http.Get("/api/history/series",
+             [&](const auto&, auto& r) { r.set_content(history.series().dump(), "application/json"); });
+    http.Get("/api/history/trend", [&](const httplib::Request& req, httplib::Response& r) {
+        const auto id = req.get_param_value("series");
+        const auto range = req.get_param_value("days");
+        const auto end = id.data() + id.size();
+        std::int64_t series{};
+        const auto parsed = std::from_chars(id.data(), end, series);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || series <= 0 ||
+            (range != "1" && range != "7" && range != "30")) {
+            r.status = 400;
+            return;
+        }
+        r.set_content(history.trend(series, std::stoi(range), std::time(nullptr)).dump(), "application/json");
+    });
     http.Get("/api/fleet", [&](const auto&, auto& r) {
         r.set_content(fleet.snapshot().dump(-1, ' ', false, nlohmann::json::error_handler_t::replace),
                       "application/json");

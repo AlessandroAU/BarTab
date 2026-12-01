@@ -65,7 +65,7 @@ It runs on X11, and on Wayland desktops (GNOME, KDE and so on) through XWayland.
 
 ```sh
 sudo apt install build-essential cmake ninja-build libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
-    libxcursor-dev libxi-dev libgl-dev libfontconfig-dev libglib2.0-dev xvfb
+    libxcursor-dev libxi-dev libgl-dev libfontconfig-dev libglib2.0-dev libsqlite3-dev xvfb
 git clone --recursive https://github.com/AlessandroAU/BarTab.git
 cd BarTab
 ./build.sh && ./run.sh

@@ -7,6 +7,7 @@
 namespace usage::dashboard {
 class Fleet {
   public:
+    explicit Fleet(fleet::History& history) : history_(history) {}
     void observe(Endpoint endpoint);
     void discovery_status(std::string error);
     void poll_agents(const std::atomic<bool>& stopping);
@@ -18,13 +19,14 @@ class Fleet {
         fleet::Clock::time_point seen{}, next_poll{};
         std::time_t last_seen{}, last_poll{}, last_success{};
         bool fetching{};
-        std::string error, server_id;
+        std::string error, server_id, history_error;
         nlohmann::json usage;
     };
     std::map<std::string, Machine> machines_;
     std::mutex mutex_;
     std::condition_variable changed_;
     std::string discovery_error_;
+    fleet::History& history_;
     std::optional<Endpoint> next(const std::atomic<bool>& stopping);
 };
 } // namespace usage::dashboard

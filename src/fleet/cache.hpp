@@ -1,5 +1,7 @@
 #pragma once
 #include "fleet/protocol.hpp"
+#include "fleet/history.hpp"
+#include <memory>
 #include <json.hpp>
 #include <chrono>
 #include <ctime>
@@ -19,6 +21,8 @@ class Cache {
                  Clock::time_point accepted, std::time_t now = std::time(nullptr));
     // A single user, null for an unknown ID, or the entire machine for an empty ID.
     nlohmann::json read(std::string_view id = {}, std::time_t now = std::time(nullptr));
+    void open_history(const std::filesystem::path& path);
+    nlohmann::json history_page(const std::string& user, std::int64_t after);
 
   private:
     struct Reading {
@@ -29,5 +33,7 @@ class Cache {
     std::string device_;
     std::mutex mutex_;
     std::map<std::string, Reading> users_;
+    std::unique_ptr<AgentHistory> history_;
+    std::string history_error_;
 };
 } // namespace usage::fleet

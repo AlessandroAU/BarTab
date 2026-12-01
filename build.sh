@@ -21,7 +21,7 @@ command -v ninja >/dev/null 2>&1 && generator="-G Ninja"
 cmake -S "$root" -B "$root/build" $generator -DCMAKE_BUILD_TYPE="$configuration" || {
     echo "CMake configure failed. On Debian/Ubuntu: sudo apt install build-essential cmake libx11-dev" \
         "libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libfontconfig-dev" \
-        "libglib2.0-dev" >&2
+        "libglib2.0-dev libsqlite3-dev" >&2
     exit 1
 }
 # Stop installed and build-tree instances so their executables can be replaced.

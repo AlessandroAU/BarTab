@@ -74,6 +74,7 @@ void serve_usage_api(const std::optional<Interface>& iface, int port, bool mdns,
     });
     std::future<void> server, discovery;
     auto start = [&] {
+        cache.open_history(history_path(false));
         std::string address = iface ? iface->address : "::";
         auto bind = [&] {
             http.set_address_family(address.find(':') == address.npos ? AF_INET : AF_INET6);

@@ -2,6 +2,7 @@
 #include "fleet/cache.hpp"
 #include <httplib.h>
 #include <random>
+#include <charconv>
 
 namespace usage::fleet {
 inline void configure_http(httplib::Server& http, Cache& cache) {
@@ -32,5 +33,20 @@ inline void configure_http(httplib::Server& http, Cache& cache) {
     };
     http.Get("/v1/usage", get);
     http.Get("/v1/users/:id/usage", get);
+    http.Get("/v1/users/:id/history", [&cache](const httplib::Request& req, httplib::Response& res) {
+        const auto value = req.has_param("after") ? req.get_param_value("after") : "0";
+        std::int64_t after{};
+        const auto end = value.data() + value.size();
+        const auto parsed = std::from_chars(value.data(), end, after);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || after < 0) {
+            res.status = 400;
+            return;
+        }
+        const auto page = cache.history_page(req.path_params.at("id"), after);
+        if (page.is_null())
+            res.status = 404;
+        else
+            res.set_content(page.dump(), "application/json");
+    });
 }
 } // namespace usage::fleet
