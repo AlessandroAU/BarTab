@@ -23,7 +23,7 @@ std::string iso_time(std::int64_t seconds) {
     const unsigned day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
     const unsigned month = shifted_month < 10 ? shifted_month + 3 : shifted_month - 9;
     const auto year = static_cast<std::int64_t>(year_of_era) + era * 400 + (month <= 2);
-    char text[32];
+    char text[64];
     std::snprintf(text, sizeof(text), "%04lld-%02u-%02uT%02d:%02d:%02dZ", static_cast<long long>(year), month, day,
                   static_cast<int>(rest / 3600), static_cast<int>(rest / 60 % 60), static_cast<int>(rest % 60));
     return text;
