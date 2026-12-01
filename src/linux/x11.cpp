@@ -41,6 +41,7 @@ struct Connection::Impl {
     Visual* visual{};
     Colormap colormap{};
     Cursor arrow{}, hand{};
+    Cursor resize[4]{};
     unsigned long last_time{CurrentTime};
     struct State {
         Role role;
@@ -126,6 +127,10 @@ Connection::Connection() : impl_(std::make_unique<Impl>()) {
     x.colormap = XCreateColormap(x.display, x.root, x.visual, AllocNone);
     x.arrow = XCreateFontCursor(x.display, XC_left_ptr);
     x.hand = XCreateFontCursor(x.display, XC_hand2);
+    const unsigned shapes[] = {XC_sb_h_double_arrow, XC_sb_v_double_arrow,
+                               XC_bottom_right_corner, XC_top_right_corner};
+    for (int i = 0; i < 4; ++i)
+        x.resize[i] = XCreateFontCursor(x.display, shapes[i]);
 }
 
 Connection::~Connection() {
@@ -137,6 +142,8 @@ Connection::~Connection() {
     }
     XFreeCursor(x.display, x.arrow);
     XFreeCursor(x.display, x.hand);
+    for (const auto cursor : x.resize)
+        XFreeCursor(x.display, cursor);
     XFreeColormap(x.display, x.colormap);
     XCloseDisplay(x.display);
 }
@@ -311,6 +318,11 @@ void Connection::set_hand_cursor(WindowId window, bool hand) {
     XDefineCursor(impl_->display, window, hand ? impl_->hand : impl_->arrow);
 }
 
+void Connection::set_resize_cursor(WindowId window, ResizeCursor cursor) {
+    const int index = static_cast<int>(cursor);
+    XDefineCursor(impl_->display, window, index == 0 ? impl_->arrow : impl_->resize[index - 1]);
+}
+
 void Connection::raise(WindowId window) {
     XRaiseWindow(impl_->display, window);
 }
@@ -385,6 +397,24 @@ Monitor Connection::monitor_at(int px, int py) {
             result.work = inside;
     }
     return result;
+}
+
+Monitor Connection::primary_monitor() {
+    auto& x = *impl_;
+    int count = 0;
+    int px = 0, py = 0;
+    if (XRRMonitorInfo* info = XRRGetMonitors(x.display, x.root, True, &count)) {
+        for (int i = 0; i < count; ++i) {
+            if (i == 0 || info[i].primary) {
+                px = info[i].x + info[i].width / 2;
+                py = info[i].y + info[i].height / 2;
+            }
+            if (info[i].primary)
+                break;
+        }
+        XRRFreeMonitors(info);
+    }
+    return monitor_at(px, py);
 }
 
 float Connection::scale() {

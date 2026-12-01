@@ -30,6 +30,7 @@ enum class Role {
     Menu,
 };
 enum class Key { Other, Tab, Left, Right, Up, Down, Home, End, Enter, Space, Escape };
+enum class ResizeCursor { Arrow, Horizontal, Vertical, DiagonalDown, DiagonalUp };
 struct Event {
     // Names avoid Xlib's macros (None, Expose), which this header must survive.
     enum class Type { Ignored, Paint, Motion, Enter, Leave, Press, Release, Key, Configure, Close };
@@ -79,6 +80,7 @@ class Connection {
     // focus-stealing prevention lets it through.
     void activate(WindowId window, unsigned long time);
     void set_hand_cursor(WindowId window, bool hand);
+    void set_resize_cursor(WindowId window, ResizeCursor cursor);
     // Restacks the window above its siblings.
     void raise(WindowId window);
     // Routes all keys, and clicks outside the app's windows, to `window`, as a
@@ -90,6 +92,7 @@ class Connection {
     void pointer(int& x, int& y);
     // The monitor containing (x, y), or the nearest one. `work` excludes panels.
     Monitor monitor_at(int x, int y);
+    Monitor primary_monitor();
     // Logical-to-physical pixel scale: Xft.dpi / 96, or BARTAB_SCALE.
     float scale();
     unsigned long last_input_time() const;

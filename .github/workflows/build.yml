@@ -54,7 +54,7 @@ jobs:
           dnf config-manager --set-enabled powertools
           dnf install -y git gcc-toolset-14 cmake ninja-build pkgconf-pkg-config binutils procps-ng \
             libX11-devel libXext-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel \
-            mesa-libGL-devel fontconfig-devel glib2-devel \
+            mesa-libGL-devel fontconfig-devel glib2-devel gsettings-desktop-schemas \
             xorg-x11-server-Xvfb xorg-x11-xauth xorg-x11-utils mesa-dri-drivers which
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

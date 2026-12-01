@@ -1,4 +1,5 @@
 #include "linux/app.hpp"
+#include "linux/widget_resize.hpp"
 #include "host/platform.hpp"
 #include "host/settings_store.hpp"
 #include "host/startup.hpp"
@@ -69,10 +70,10 @@ App::App(bool smoke, std::shared_ptr<host::MockProviders> mock)
     scale_ = x_.scale();
     reload_ui_font();
     details_view_.set_animations(animations_allowed_ && host::animations_enabled());
-    widget_view_.set_system_light(host::system_light_theme());
+    widget_view_.set_system_light(light_theme());
     widget_view_.set_system_accent(host::system_accent());
     for (auto* view : {&hover_view_, &details_view_, &menu_view_}) {
-        view->set_system_light(host::apps_light_theme());
+        view->set_system_light(light_theme());
         view->set_system_accent(host::system_accent());
     }
     load_settings();
@@ -314,7 +315,7 @@ void App::tick() {
     }
     if (ticks_ % 10 == 0 && reload_ui_font())
         relayout = true;
-    const bool app_light = host::apps_light_theme();
+    const bool app_light = light_theme();
     const auto accent = host::system_accent();
     const bool details_changed =
         details_view_.set_system_light(app_light) | details_view_.set_system_accent(accent);
@@ -323,7 +324,8 @@ void App::tick() {
     menu_view_.set_system_light(app_light);
     menu_view_.set_system_accent(accent);
     const bool widget_changed =
-        widget_view_.set_system_light(host::system_light_theme()) | widget_view_.set_system_accent(accent);
+        widget_view_.set_system_light(app_light) |
+        widget_view_.set_system_accent(accent);
     details_view_.set_animations(animations_allowed_ && host::animations_enabled());
     // Also re-clamps the widget onto a monitor after the layout changed.
     place_widget();
@@ -385,13 +387,13 @@ Rect App::widget_target() {
         bounds.x = saved_position_->first;
         bounds.y = saved_position_->second;
     } else {
-        // Until the user places it: docked in the top panel of the monitor the
-        // pointer is on, centred a third of the way in from the right - on
+        // Until the user places it: docked in the primary monitor's top panel,
+        // centred a third of the way in from the right - on
         // GNOME, between the clock and the status icons - or at the top of the
         // screen there when it has no top panel.
-        int px{}, py{};
-        x_.pointer(px, py);
-        const auto monitor = x_.monitor_at(px, py);
+        // Do not follow the pointer: this is recalculated on every tick, and
+        // XWayland can report a pointer on a monitor the user is not viewing.
+        const auto monitor = x_.primary_monitor();
         bounds.x = monitor.bounds.right() - monitor.bounds.width / 3 - bounds.width / 2;
         bounds.y = monitor.work.y;
         dock_ = panel_strip(monitor, Dock::Top).empty() ? Dock::None : Dock::Top;
@@ -469,9 +471,15 @@ void App::place_widget() {
         hide_hover();
 }
 
+bool App::light_theme() const {
+    return dock_ == Dock::None ? host::apps_light_theme() : host::system_light_theme();
+}
+
 void App::paint_widget() {
     if (!widget_ || widget_bounds_.empty())
         return;
+    const bool light = light_theme();
+    widget_view_.set_system_light(light);
     // Laid out at the window's height, which a docked widget takes from its panel.
     const float width = ui::widget_size(preferences_.appearance).width;
     const float height = static_cast<float>(widget_bounds_.height) / scale_;
@@ -490,7 +498,6 @@ void App::paint_widget() {
             pixels.data[static_cast<std::size_t>(y) * pixels.width + x + left] =
                 inner.data[static_cast<std::size_t>(y) * inner.width + x];
     // Floating over arbitrary windows, the widget brings its own panel behind it.
-    const bool light = host::system_light_theme();
     const int opacity = preferences_.appearance.widget_opacity;
     ui::fill_behind(pixels, light ? Color{243, 243, 243} : Color{32, 32, 32},
                     static_cast<std::uint8_t>((opacity * 255 + 50) / 100));
@@ -553,6 +560,10 @@ void App::widget_event(const x11::Event& event) {
     case Type::Enter:
     case Type::Motion:
         pointer_over_widget_ = true;
+        if (press_ && resize_edges_) {
+            resize_widget_to(event.root_x, event.root_y);
+            break;
+        }
         if (press_ && event.buttons_held &&
             (dragging_ || std::hypot(event.root_x - press_->root_x, event.root_y - press_->root_y) >
                               drag_threshold * scale_)) {
@@ -561,6 +572,11 @@ void App::widget_event(const x11::Event& event) {
                 hide_hover(true);
             }
             drag_widget_to(event.root_x, event.root_y);
+            break;
+        }
+        widget_cursor(widget_edges(event.x, event.y));
+        if (widget_edges(event.x, event.y)) {
+            hide_hover();
             break;
         }
         if (hover_ && x_.visible(hover_))
@@ -583,10 +599,29 @@ void App::widget_event(const x11::Event& event) {
         if (event.button == 1) {
             hide_hover();
             press_ = event;
+            resize_edges_ = widget_edges(event.x, event.y);
+            resize_start_ = widget_bounds_;
+            widget_cursor(resize_edges_);
+            if (resize_edges_)
+                hide_hover(true);
         }
         break;
     case Type::Release:
-        if (event.button == 1 && dragging_) {
+        if (event.button == 1 && press_ && resize_edges_) {
+            resize_widget_to(event.root_x, event.root_y);
+            resize_edges_ = ResizeNone;
+            press_.reset();
+            save_position();
+            if (!(popup_ && x_.visible(popup_) && settings_mode_)) {
+                if (!host::write_settings(settings_path_, preferences_))
+                    host::log("Could not save resized widget preferences.");
+            }
+            int px{}, py{};
+            x_.pointer(px, py);
+            widget_cursor(widget_edges(px - widget_bounds_.x, py - widget_bounds_.y));
+            if (hover_pinned_)
+                show_hover();
+        } else if (event.button == 1 && dragging_) {
             // Where it is let go counts: a quick flick out of a panel can
             // release before any motion outside it arrives.
             drag_widget_to(event.root_x, event.root_y);
@@ -609,9 +644,63 @@ void App::widget_event(const x11::Event& event) {
     }
 }
 
+int App::widget_edges(int x, int y) const {
+    return resize_edges(x, y, widget_bounds_.width, widget_bounds_.height,
+                        std::max(1, round(4.f * scale_)), dock_ != Dock::None);
+}
+
+void App::widget_cursor(int edges) {
+    const bool horizontal = edges & (ResizeLeft | ResizeRight);
+    const bool vertical = edges & (ResizeTop | ResizeBottom);
+    auto cursor = x11::ResizeCursor::Arrow;
+    if (horizontal && vertical)
+        cursor = (edges == (ResizeLeft | ResizeTop) || edges == (ResizeRight | ResizeBottom))
+                     ? x11::ResizeCursor::DiagonalDown : x11::ResizeCursor::DiagonalUp;
+    else if (horizontal)
+        cursor = x11::ResizeCursor::Horizontal;
+    else if (vertical)
+        cursor = x11::ResizeCursor::Vertical;
+    x_.set_resize_cursor(widget_, cursor);
+}
+
+void App::resize_widget_to(int root_x, int root_y) {
+    const auto width_range = preference_limits::widget_width;
+    const auto height_range = preference_limits::widget_height;
+    auto bounds = resize_bounds(resize_start_, resize_edges_, root_x - press_->root_x,
+                                root_y - press_->root_y,
+                                round((width_range.min + 2 * widget_pad_x) * scale_),
+                                round((width_range.max + 2 * widget_pad_x) * scale_),
+                                round(height_range.min * scale_), round(height_range.max * scale_));
+    auto value = preferences_;
+    if (resize_edges_ & (ResizeLeft | ResizeRight)) {
+        value.appearance.widget_width = width_range.clamp(round(bounds.width / scale_ - 2 * widget_pad_x));
+        bounds.width = round((value.appearance.widget_width + 2 * widget_pad_x) * scale_);
+        if (resize_edges_ & ResizeLeft)
+            bounds.x = resize_start_.right() - bounds.width;
+    }
+    if (resize_edges_ & (ResizeTop | ResizeBottom)) {
+        value.appearance.widget_height = height_range.clamp(round(bounds.height / scale_));
+        bounds.height = round(value.appearance.widget_height * scale_);
+        if (resize_edges_ & ResizeTop)
+            bounds.y = resize_start_.bottom() - bounds.height;
+    }
+    saved_position_ = std::make_pair(bounds.x, bounds.y);
+    if (popup_ && x_.visible(popup_) && settings_mode_) {
+        apply_preferences(settings_edit_.preview(value));
+        details_view_.set_preferences(preferences_);
+        render_details(details_pointer_);
+    } else {
+        apply_preferences(value);
+    }
+    place_widget();
+}
+
 // ---- The hover card ----
 
 void App::show_hover() {
+    hover_view_.set_system_light(light_theme());
+    if (resize_edges_)
+        return;
     // The context menu suppresses the card, pinned or not, until it closes.
     if (!preferences_.appearance.hover_enabled || !(hovered_ || hover_pinned_) || !widget_ ||
         !x_.visible(widget_) || widget_bounds_.empty() || (menu_ && x_.visible(menu_)))
@@ -817,6 +906,7 @@ bool App::animate_details() {
 }
 
 void App::render_details_frame(ClayWidgets_Input input) {
+    details_view_.set_system_light(light_theme());
     if (!popup_)
         return;
     // Elapsed time since the previous frame drives the easing; a long idle gap is
@@ -997,6 +1087,7 @@ void App::close_menu() {
 }
 
 void App::render_menu(ClayWidgets_Input input) {
+    menu_view_.set_system_light(light_theme());
     const auto bounds = x_.bounds(menu_);
     if (bounds.empty())
         return;
@@ -1143,11 +1234,17 @@ void App::run_smoke_test() {
         ok = ok && value;
     };
     auto pump = [&](int milliseconds) { loop(Clock::now() + std::chrono::milliseconds(milliseconds)); };
-    auto event = [](x11::Event::Type type, x11::WindowId window) {
+    auto event = [this](x11::Event::Type type, x11::WindowId window) {
         x11::Event result;
         result.type = type;
         result.window = window;
         result.button = 1;
+        if (window == widget_) {
+            result.x = widget_bounds_.width / 2;
+            result.y = widget_bounds_.height / 2;
+            result.root_x = widget_bounds_.x + result.x;
+            result.root_y = widget_bounds_.y + result.y;
+        }
         return result;
     };
     pump(500);
@@ -1270,6 +1367,56 @@ void App::run_smoke_test() {
               saved_position_ == std::make_pair(dragged.x, dragged.y) && !(popup_ && x_.visible(popup_)),
           "Dragging moves the widget and saves the spot, without opening details");
 
+    const auto resize_by = [&](int x, int y, int dx, int dy) {
+        auto grab = event(x11::Event::Type::Press, widget_);
+        grab.x = x;
+        grab.y = y;
+        grab.root_x = widget_bounds_.x + x;
+        grab.root_y = widget_bounds_.y + y;
+        widget_event(grab);
+        auto move = grab;
+        move.type = x11::Event::Type::Motion;
+        move.buttons_held = true;
+        move.root_x += dx;
+        move.root_y += dy;
+        widget_event(move);
+        auto release = move;
+        release.type = x11::Event::Type::Release;
+        release.buttons_held = false;
+        widget_event(release);
+        pump(100);
+    };
+    const auto resize_original = widget_bounds_;
+    check(widget_edges(1, widget_bounds_.height / 2) == ResizeLeft &&
+              widget_edges(widget_bounds_.width / 2, 1) == ResizeTop &&
+              widget_edges(1, 1) == (ResizeLeft | ResizeTop) &&
+              widget_edges(widget_bounds_.width / 2, widget_bounds_.height / 2) == ResizeNone &&
+              resize_edges(7, 20, 400, 80, 8, false) == ResizeLeft &&
+              resize_edges(20, 1, 400, 80, 8, true) == ResizeNone,
+          "Resize grips cover edges and corners, scale with DPI, and leave the centre draggable");
+    resize_by(widget_bounds_.width - 1, widget_bounds_.height / 2, 0, 0);
+    check(!(popup_ && x_.visible(popup_)) && widget_bounds_ == resize_original,
+          "Clicking a resize edge without moving does not open settings or change the size");
+    resize_by(widget_bounds_.width - 1, widget_bounds_.height - 1, round(40 * scale_), round(10 * scale_));
+    check(widget_bounds_.width == resize_original.width + round(40 * scale_) &&
+              widget_bounds_.height == resize_original.height + round(10 * scale_) &&
+              widget_bounds_.x == resize_original.x && widget_bounds_.y == resize_original.y &&
+              host::read_settings(settings_path_) == preferences_ && !x_.visible(popup_),
+          "Corner resizing grows both dimensions, saves the size, and does not open settings");
+    const auto resize_large = widget_bounds_;
+    resize_by(1, 1, round(20 * scale_), round(5 * scale_));
+    check(widget_bounds_.right() == resize_large.right() && widget_bounds_.bottom() == resize_large.bottom(),
+          "Top-left resizing anchors the opposite corner");
+    resize_by(widget_bounds_.width - 1, widget_bounds_.height / 2, -10000, 0);
+    check(preferences_.appearance.widget_width == preference_limits::widget_width.min,
+          "Edge resizing stops at the minimum width even outside the window");
+    resize_by(widget_bounds_.width - 1, widget_bounds_.height / 2, 10000, 0);
+    check(preferences_.appearance.widget_width == preference_limits::widget_width.max,
+          "Edge resizing stops at the maximum width");
+    saved_position_ = std::make_pair(resize_original.x, resize_original.y);
+    apply_preferences(taller);
+    place_widget();
+
     // Docking: publish a 30 px top panel the way GNOME does, as a work area
     // that starts below it, then drag into it and back out.
     const auto drag_to = [&](int root_x, int root_y) {
@@ -1303,6 +1450,10 @@ void App::run_smoke_test() {
         check(docked.y == screen.y + round(dock_inset * scale_) &&
                   docked.height == 30 - 2 * round(dock_inset * scale_) && dock_ == Dock::Top,
               "Dropped onto a panel, the widget docks inside it, just inset from its edges");
+        resize_by(widget_bounds_.width - 1, 1, round(30 * scale_), round(20 * scale_));
+        check(widget_bounds_.width == docked.width + round(30 * scale_) &&
+                  widget_bounds_.height == docked.height && widget_bounds_.y == docked.y && dock_ == Dock::Top,
+              "Docked resizing changes width while preserving the panel height and docking");
         drag_to(screen.x + 300, screen.y + 300);
         check(x_.bounds(widget_).height == round(38 * scale_) && dock_ == Dock::None &&
                   preferences_.appearance.widget_height == 38 &&
@@ -1344,7 +1495,8 @@ void App::run_smoke_test() {
         check(first.y == screen.y + round(dock_inset * scale_) && dock_ == Dock::Top &&
                   std::abs(first.x + first.width / 2 - (screen.right() - screen.width / 3)) <= 1,
               "By default the widget docks in the top panel, a third in from the right");
-        std::system("xprop -root -remove _GTK_WORKAREAS_D0 2>/dev/null");
+        check(std::system("xprop -root -remove _GTK_WORKAREAS_D0 2>/dev/null") == 0,
+              "Panel work-area property is removed after the docking test");
     } else {
         report << "skipped panel docking: xprop is not installed\n";
     }

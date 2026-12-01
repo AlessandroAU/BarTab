@@ -1,5 +1,7 @@
 #include "host/platform.hpp"
 #include <fontconfig/fontconfig.h>
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -30,6 +32,7 @@ std::filesystem::path xdg_directory(const char* variable, const char* fallback) 
 // seconds: hosts ask on every tick, and each answer is a D-Bus round trip.
 struct Desktop {
     bool light{};
+    bool gnome_shell{};
     Color accent{53, 132, 228};
     bool animations{true};
     std::string font_family;
@@ -64,14 +67,39 @@ GSettings* settings_for(const char* schema) {
     g_settings_schema_unref(found);
     return g_settings_new(schema);
 }
+// Reading a key the installed schema lacks aborts the process, and schemas
+// older than GNOME 42 have no color-scheme.
+bool settings_has_key(GSettings* settings, const char* key) {
+    GSettingsSchema* schema = nullptr;
+    g_object_get(settings, "settings-schema", &schema, nullptr);
+    const bool found = schema && g_settings_schema_has_key(schema, key);
+    if (schema)
+        g_settings_schema_unref(schema);
+    return found;
+}
 #endif
 Desktop read_desktop() {
     Desktop result;
 #ifdef BARTAB_HAVE_GIO
+    // The X11 host uses poll(), not a GLib main loop. Dispatch settings change
+    // notifications before reading cached GSettings values.
+    while (g_main_context_pending(nullptr))
+        g_main_context_iteration(nullptr, FALSE);
     static GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
     static GSettings* interface = settings_for("org.gnome.desktop.interface");
     std::optional<std::uint32_t> scheme;
     if (bus) {
+        // GNOME Shell's panel stays dark even with light application windows.
+        // Query the session bus as launches over SSH may lack desktop env vars.
+        if (GVariant* reply = g_dbus_connection_call_sync(
+                bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                "NameHasOwner", g_variant_new("(s)", "org.gnome.Shell"), G_VARIANT_TYPE("(b)"),
+                G_DBUS_CALL_FLAGS_NONE, 250, nullptr, nullptr)) {
+            gboolean running = FALSE;
+            g_variant_get(reply, "(b)", &running);
+            result.gnome_shell = running;
+            g_variant_unref(reply);
+        }
         // color-scheme: 0 no preference, 1 prefer dark, 2 prefer light.
         if (GVariant* value = portal_setting(bus, "org.freedesktop.appearance", "color-scheme")) {
             if (g_variant_is_of_type(value, G_VARIANT_TYPE_UINT32))
@@ -92,9 +120,27 @@ Desktop read_desktop() {
     }
     if (interface) {
         if (!scheme || *scheme == 0) {
-            gchar* value = g_settings_get_string(interface, "color-scheme");
-            scheme = std::string(value) == "prefer-dark" ? 1u : 2u;
-            g_free(value);
+            static const bool has_scheme = settings_has_key(interface, "color-scheme");
+            std::string preference = "default";
+            if (has_scheme) {
+                gchar* value = g_settings_get_string(interface, "color-scheme");
+                preference = value;
+                g_free(value);
+            }
+            if (preference == "prefer-dark")
+                scheme = 1u;
+            else if (preference == "prefer-light")
+                scheme = 2u;
+            else {
+                // Older desktops and themes expose only a GTK theme name, with
+                // the modern color-scheme absent or left at "default".
+                gchar* theme = g_settings_get_string(interface, "gtk-theme");
+                std::string name = theme;
+                g_free(theme);
+                std::transform(name.begin(), name.end(), name.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                scheme = name.find("dark") != std::string::npos ? 1u : 2u;
+            }
         }
         result.animations = g_settings_get_boolean(interface, "enable-animations");
         gchar* font = g_settings_get_string(interface, "font-name");
@@ -160,9 +206,9 @@ std::filesystem::path log_path() {
     const auto base = xdg_directory("XDG_STATE_HOME", ".local/state");
     return base.empty() ? base : base / "BarTab" / "bartab.log";
 }
-// The panel and application windows share one color scheme on Linux desktops.
 bool system_light_theme() {
-    return desktop().light;
+    const auto appearance = desktop();
+    return !appearance.gnome_shell && appearance.light;
 }
 bool apps_light_theme() {
     return desktop().light;

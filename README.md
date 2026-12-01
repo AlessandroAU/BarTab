@@ -36,7 +36,7 @@ And when an allowance resets, the bar fills back up and you get some confetti. Y
 
 A few other things worth knowing:
 
-- It picks up your light/dark mode, accent colour and UI font, and changes along with them. On Linux it uses your desktop's theme, accent and font.
+- It picks up your light/dark mode, accent colour and UI font, and changes along with them. On Linux it uses your desktop's theme, accent and font. The widget uses a dark appearance when docked in GNOME's panel and follows the application theme when floating. Its hover card, settings and context menu follow the widget's theme.
 - You can put it anywhere along the taskbar. It looks for free space next to your taskbar buttons and won't cover them.
 - If you have more than one monitor, you can have a widget on each taskbar.
 - If you've turned animations off in Windows, it turns them off too.
@@ -71,7 +71,9 @@ cd BarTab
 ./build.sh && ./run.sh
 ```
 
-Linux doesn't have a taskbar to sit in, so the widget floats. Drag it wherever you want, or drop it onto a top or bottom panel and it'll dock there. Right-click for the menu.
+Linux doesn't have a taskbar to sit in, so the widget floats. It first appears near the top of your primary monitor. Drag it wherever you want, or drop it onto a top or bottom panel and it'll dock there. Right-click for the menu.
+
+Drag an edge or corner to resize the floating widget; the pointer changes to show the resize direction. When docked, drag its left or right edge to change the width while keeping the panel's height. The size is saved when you release the mouse. With Settings open, resizing is part of the preview and follows Save or Cancel.
 
 ## Settings
 

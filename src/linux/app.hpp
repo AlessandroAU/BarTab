@@ -83,6 +83,8 @@ class App {
     // including over a desktop panel.
     std::optional<x11::Event> press_;
     bool dragging_{};
+    int resize_edges_{};
+    Rect resize_start_{};
 
     bool hovered_{};
     // Settings keep the hover card open beside the widget as a live preview.
@@ -148,7 +150,11 @@ class App {
     void place_widget();
     // Moves a dragged widget to follow the pointer at (root_x, root_y).
     void drag_widget_to(int root_x, int root_y);
+    void resize_widget_to(int root_x, int root_y);
+    int widget_edges(int x, int y) const;
+    void widget_cursor(int edges);
     void paint_widget();
+    bool light_theme() const;
 
     void show_hover();
     void hide_hover(bool force = false);
