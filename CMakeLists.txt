@@ -164,10 +164,12 @@ add_library(usage_host STATIC
     src/host/service_discovery.cpp
     src/host/settings_store.cpp
     src/host/providers.cpp
+    src/host/fleet.cpp
     src/host/updater.cpp
     src/host/simulated_update.cpp
 )
 target_link_libraries(usage_host PUBLIC usage_core)
+target_include_directories(usage_host SYSTEM PRIVATE vendor/nlohmann)
 # The simulated release server signs its fake release.
 target_link_libraries(usage_host PRIVATE monocypher)
 target_compile_definitions(usage_host PRIVATE BARTAB_VERSION="${PROJECT_VERSION}")
@@ -180,7 +182,7 @@ if(WIN32)
         src/windows/http.cpp
         src/windows/self_update.cpp
     )
-    target_compile_definitions(usage_host PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+    target_compile_definitions(usage_host PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
     target_link_libraries(usage_host PUBLIC user32 gdi32 dwmapi advapi32 winhttp)
 else()
     target_sources(usage_host PRIVATE src/posix/process_transport.cpp src/posix/locations.cpp src/posix/http.cpp
@@ -366,6 +368,26 @@ else()
 endif()
 
 if(app_targets)
+    target_sources(usage_host PRIVATE src/fleet/cache.cpp src/fleet/server.cpp src/fleet/discovery.cpp)
+    target_include_directories(usage_host SYSTEM PRIVATE vendor/cpp-httplib vendor/mdns)
+    if(WIN32)
+        target_sources(usage_host PRIVATE src/fleet/windows.cpp)
+        target_link_libraries(usage_host PUBLIC ws2_32 iphlpapi)
+    else()
+        target_sources(usage_host PRIVATE src/fleet/linux.cpp)
+    endif()
+    add_executable(BarTabUsageApi src/fleet/main.cpp)
+    target_link_libraries(BarTabUsageApi PRIVATE usage_host)
+    list(APPEND app_targets BarTabUsageApi)
+    if(BUILD_TESTING)
+        add_executable(fleet_tests tests/fleet_tests.cpp)
+        target_include_directories(fleet_tests SYSTEM PRIVATE vendor/cpp-httplib vendor/nlohmann)
+        target_link_libraries(fleet_tests PRIVATE usage_host)
+        add_test(NAME fleet_usage COMMAND fleet_tests)
+        set_tests_properties(fleet_usage PROPERTIES TIMEOUT 15)
+    endif()
+    install(FILES vendor/cpp-httplib/LICENSE DESTINATION licenses RENAME cpp-httplib.txt)
+    install(FILES vendor/mdns/LICENSE DESTINATION licenses RENAME mdns.txt)
     install(TARGETS ${app_targets} RUNTIME DESTINATION .)
     install(FILES "${CLAY_WIDGETS_DIR}/subprojects/clay/LICENSE.md" DESTINATION licenses RENAME clay.txt)
     install(FILES "${CLAY_WIDGETS_DIR}/LICENSE" DESTINATION licenses RENAME clay-widgets.txt)

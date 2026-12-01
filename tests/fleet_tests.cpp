@@ -1,0 +1,175 @@
+#include "fleet/cache.hpp"
+#include "fleet/http.hpp"
+#include "fleet/platform.hpp"
+#include "host/fleet.hpp"
+#include <future>
+#include <iostream>
+#include <thread>
+#ifdef _WIN32
+#include <windows.h>
+#include <sddl.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace {
+using namespace usage;
+using namespace usage::fleet;
+using namespace std::chrono_literals;
+void check(bool ok, const char* message) {
+    if (!ok)
+        throw std::runtime_error(message);
+}
+void cache_tests() {
+    Cache cache("lab-12");
+    Usage usage;
+    usage.codex.updated = std::time(nullptr);
+    usage.codex.windows = {{"Weekly", 42, 1800000000}};
+    usage.codex.available_resets = 3;
+    usage.codex.reset_credits =
+        std::vector<ResetCredit>{{"available", "codexRateLimits", "Grant", "", 1700000000, 1800000000},
+                                 {"available", "unknown", "", "", {}, 0}};
+    auto snapshot = host::usage_snapshot(usage, 60, 60, false);
+    check(cache.publish("test", "", snapshot, Clock::now()), "earned resets accepted");
+    auto row = cache.read("test");
+    check(row["codex_resets"]["available_count"] == 3 &&
+              row["codex_resets"]["credits"][0]["expires_at"] == 1800000000 &&
+              row["codex_resets"]["credits"][1]["expires_at"].is_null() && row["providers"].size() == 2,
+          "credit details survive publication");
+    check(!valid_resets({{"credits", {{{"expires_at", "tomorrow"}}}}}), "invalid credit expiry");
+    usage.codex.reset_credits->front().description.assign(max_snapshot, 'x');
+    check(host::usage_snapshot(usage, 60, 60, false).size() < max_snapshot,
+          "long credit description preserves usage");
+    cache.publish("test", "", withdraw_message, Clock::now());
+    auto accepted = Clock::now();
+    const std::time_t now = 1800000000;
+    nlohmann::json values = {{"codex",
+                              {{"status", "ok"},
+                               {"interval_seconds", 60},
+                               {"last_success_at", now},
+                               {"windows", {{{"label", "Weekly"}, {"remaining_percent", 0}}}}}},
+                             {"claude", {{"status", "disabled"}, {"interval_seconds", 60}}}};
+    std::string packet = values.dump();
+    check(cache.publish("1002", "alice", packet, accepted, now), "valid packet");
+    check(cache.publish("1001", "bob", packet, accepted, now), "second user");
+    check(!cache.publish("1002", "alice", packet, accepted - 1s, now), "out of order");
+    values["user_id"] = "1001";
+    check(!cache.publish("1002", "alice", values.dump(), accepted, now), "untrusted user ID");
+    values.erase("user_id");
+    values["codex"]["windows"][0]["remaining_percent"] = 101;
+    check(!cache.publish("1002", "alice", values.dump(), accepted, now), "invalid allowance");
+    check(cache.read("missing", now).is_null(), "missing user");
+    auto all = cache.read({}, now);
+    check(all["device_id"] == "lab-12" && all["users"].size() == 2 && all["users"][0]["user_id"] == "1001",
+          "machine response and ordering");
+    check(cache.read("1002", now + 30)["providers"]["codex"]["status"] == "ok", "fresh reading");
+    check(cache.read("1002", now + 91)["providers"]["codex"]["status"] == "stale", "expired heartbeat");
+    check(cache.publish("1002", "alice", packet, accepted + 200s, now + 200), "heartbeat");
+    auto old = cache.read("1002", now + 200)["providers"]["codex"];
+    check(old["status"] == "stale" && old["last_success_at"] == now, "old provider reading");
+    check(cache.publish("1002", "alice", withdraw_message, accepted + 201s, now + 201), "opt out");
+    check(cache.read("1002", now + 201).is_null() && cache.read({}, now + 201)["users"].size() == 1 &&
+              cache.read("1001", now + 201)["user_id"] == "1001",
+          "opt-out withdraws only that user");
+    check(!cache.publish("1002", "alice", packet, accepted + 200s, now + 201),
+          "late reading stays withdrawn");
+    check(cache.publish("1002", "alice", packet, accepted + 202s, now + 202), "opt back in");
+    check(cache.read({}, now + 86401)["users"].size() == 1, "expiry");
+}
+
+void check_http(Cache& cache, const std::string& id) {
+    httplib::Server http;
+    configure_http(http, cache);
+    const int port = http.bind_to_any_port("127.0.0.1");
+    check(port > 0, "HTTP bind");
+    auto serving = std::async(std::launch::async, [&] { return http.listen_after_bind(); });
+    struct Stop {
+        httplib::Server& http;
+        ~Stop() {
+            http.stop();
+        }
+    } stop{http};
+    http.wait_until_ready();
+    httplib::Client reader("127.0.0.1", port);
+    auto all = reader.Get("/v1/usage");
+    check(all && all->status == 200 && all->get_header_value("Cache-Control") == "no-store" &&
+              nlohmann::json::parse(all->body)["users"][0]["user_id"] == id,
+          "HTTP machine response");
+    auto one = reader.Get("/v1/users/" + id + "/usage");
+    check(one && one->status == 200 &&
+              nlohmann::json::parse(one->body)["providers"]["codex"]["windows"][0]["remaining_percent"] == 37,
+          "HTTP account response");
+    auto missing = reader.Get("/v1/users/unknown/usage");
+    auto write = reader.Post("/v1/usage", "{}", "application/json");
+    check(missing && missing->status == 404 && write && write->status == 405, "HTTP route restrictions");
+}
+void publisher_test() {
+    Cache cache("localhost");
+    std::atomic<bool> done{};
+#ifdef _WIN32
+    auto path =
+        std::filesystem::path(LR"(\\.\pipe\BarTab.Fleet.test.)" + std::to_wstring(GetCurrentProcessId()));
+    HANDLE token{};
+    check(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) != FALSE, "process token");
+    DWORD size{};
+    GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+    std::vector<BYTE> bytes(size);
+    check(GetTokenInformation(token, TokenUser, bytes.data(), size, &size) != FALSE, "token user");
+    CloseHandle(token);
+    char* sid{};
+    check(ConvertSidToStringSidA(reinterpret_cast<TOKEN_USER*>(bytes.data())->User.Sid, &sid) != FALSE,
+          "SID");
+    std::string id(sid);
+    LocalFree(sid);
+#else
+    auto dir = std::filesystem::temp_directory_path() / ("bartab-fleet-" + std::to_string(getpid()));
+    check(std::filesystem::create_directory(dir), "test runtime directory");
+    const auto path = dir / "usage.sock";
+    auto id = std::to_string(getuid());
+#endif
+    auto server = std::async(std::launch::async, [&] { serve_publishers(cache, done, path); });
+    struct Stop {
+        std::atomic<bool>& done;
+        ~Stop() {
+            done = true;
+        }
+    } stop{done};
+    Usage usage;
+    usage.codex.windows = {{"Weekly", 37, 0}};
+    usage.codex.updated = std::time(nullptr);
+    usage.claude_enabled = false;
+    nlohmann::json row;
+    for (int i = 0; i < 100 && row.is_null(); ++i) {
+        host::send_usage_message(host::usage_snapshot(usage, 60, 60, false), path);
+        std::this_thread::sleep_for(25ms);
+        row = cache.read(id);
+        if (server.wait_for(0s) == std::future_status::ready)
+            break;
+    }
+    check(!row.is_null() && row["user_id"] == id &&
+              row["providers"]["codex"]["windows"][0]["remaining_percent"] == 37 &&
+              row["providers"]["claude"]["status"] == "disabled",
+          "native publication and OS identity");
+    check_http(cache, id);
+    for (int i = 0; i < 100 && !cache.read(id).is_null(); ++i) {
+        host::send_usage_message(withdraw_message, path);
+        std::this_thread::sleep_for(25ms);
+    }
+    check(cache.read(id).is_null(), "opt-out retracts the authenticated local publisher");
+    done = true;
+    server.get();
+#ifndef _WIN32
+    std::filesystem::remove(dir);
+#endif
+}
+} // namespace
+int main() {
+    try {
+        cache_tests();
+        publisher_test();
+        return 0;
+    } catch (const std::exception& ex) {
+        std::cerr << ex.what() << '\n';
+        return 1;
+    }
+}
