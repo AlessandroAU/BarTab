@@ -9,6 +9,8 @@
 | [nlohmann/json](https://github.com/nlohmann/json) | Vendored: `nlohmann/json.hpp`, `LICENSE.MIT` | `v3.11.3` | MIT |
 | [Monocypher](https://monocypher.org) | Vendored: `monocypher/`, the library and its optional Ed25519 files, unmodified from the release tarball (SHA-256 `8cc9bc341a66249016db9bd70e9142d8d0aef9945973744b1ac05dbc55d8ee66`) | `4.0.3` | BSD-2-Clause or CC0-1.0 |
 | Roboto Regular | clay-widgets' `assets/generated/embedded-font.h`; the license text is `fonts/LICENSE.txt` | from clay-widgets | Apache 2.0 (Google) |
+| [cpp-httplib](https://github.com/yhirose/cpp-httplib) | Unmodified HTTP server header in `cpp-httplib/` for BarTabFleet | `v0.69.0` (`22a57ffe`) | MIT |
+| [mdns](https://github.com/mjansson/mdns) | Unmodified DNS record encoding and decoding header in `mdns/` for BarTabFleet | `a569c4759bd47e0f2a7bfc4d4c19620445782806` | Unlicense |
 
 Clone with `git clone --recursive`, or run `git submodule update --init --recursive` in an existing checkout. CMake stops with that hint when the checkout is missing. Once fetched, builds need no network access.
 
