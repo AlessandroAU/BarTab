@@ -60,6 +60,27 @@ class Shooter {
         view.set_hovered(hovered);
         view.set_system_light(light);
         view.set_settings_page(page_);
+        if (surface == ui::Surface::Settings && page_ == ui::SettingsPage::History) {
+            LocalHistory history;
+            history.month = view.history_month();
+            auto& session = history.windows.emplace_back();
+            session.provider = "codex";
+            session.window = "5 hour";
+            const int burned[] = {0, 4, 18, 37, 62, 8, 0, 12, 80, 120, 22};
+            session.days[0].samples = 1;
+            for (int day = 1; day < 24; ++day) {
+                if (day % 7 != 0)
+                    session.days[day] = {burned[day % 11], 12};
+            }
+            auto& claude = history.windows.emplace_back();
+            claude.provider = "claude";
+            claude.window = "Weekly";
+            for (int day = 1; day < 24; ++day) {
+                if (day % 5 != 0)
+                    claude.days[day] = {burned[(day + 3) % 11], 6};
+            }
+            view.set_history(std::move(history));
+        }
         renderer_.set_surface(scale, gamma_override > 0.f ? gamma_override : view.text_gamma());
         view.invalidate_measurements();
         // Two passes: widget state such as scroll extents settles on the second.

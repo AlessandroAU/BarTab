@@ -297,7 +297,7 @@ void App::tick() {
     poll_updates();
     if (settings_mode_ && popup_ && x_.visible(popup_) &&
         details_view_.settings_page() == ui::SettingsPage::History) {
-        if (auto report = providers_.poll_history(details_view_.history_days())) {
+        if (auto report = providers_.poll_history(details_view_.history_month())) {
             details_view_.set_history(std::move(*report));
             render_details(details_pointer_);
         }

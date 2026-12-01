@@ -8,11 +8,13 @@ Enabled widgets on a machine share one listener. When the hosting widget exits o
 
 ## Usage history and analytics
 
-In the desktop widget, open **Settings > Usage history** to view Codex and Claude readings for your account over 24 hours, 7 days or 30 days. The page shows the local SQLite file path and its current size, including the write-ahead log. **Record usage history** defaults to on. Switch it off to pause collection and keep your saved history readable. Save keeps the setting across restarts. For managed settings, set `Enabled=0` under `[UsageHistory]`.
+In the desktop widget, open **Settings > Usage history** to browse monthly calendars for your account. Each day shows a Codex band above a Claude band. Choose a window for each provider or hide one to view the other alone. Weekly is selected when available. Stronger shades indicate heavier usage. Codex uses the widget’s monochrome palette, Claude uses terracotta, and Fable uses the lighter clay shade. The page shows the local SQLite file path and its current size, including the write-ahead log. **Record usage history** defaults to on. Switch it off to pause collection and keep your saved history readable. Save keeps the setting across restarts. For managed settings, set `Enabled=0` under `[UsageHistory]`.
 
 The widget records while the dashboard is closed or disconnected. With LAN sharing off, new readings go into the private part of the local archive and are excluded from history sync. Each reading includes the OS user ID, provider, window, provider timestamp, percentage remaining and any known reset time. Heartbeats reuse the same reading. Recording starts with the first reading received after the upgrade.
 
-Open **History** in the dashboard, choose a machine, account and allowance window, then select the last 24 hours, 7 days or 30 days. Each bar shows the lowest and highest remaining allowance observed in that interval. Empty intervals indicate gaps in collection. Expand **Readings by interval** for exact percentages and sample counts. All analytics run against the dashboard's local copy, including for offline machines.
+Open **History** in the dashboard and choose a machine and account, then select a window for each provider to compare daily usage, including for offline machines. Dates use the local time of the computer running the widget or dashboard.
+
+Each daily percentage adds the observed drops in remaining allowance to the day of the later reading. When readings cross a known reset, the new window starts at 100% remaining. A day can exceed 100% across multiple resets. The first reading establishes a baseline. A dash marks a day without readings, and 0% means readings showed no burn. Usage during gaps can only be attributed when a later reading reveals it.
 
 | Database | Filename | Optional path override |
 | --- | --- | --- |
@@ -23,7 +25,7 @@ The default directory is `%LOCALAPPDATA%\BarTab` on Windows and `$XDG_STATE_HOME
 
 The dashboard discovers the database identity and each participating user's high-water mark through `/v1/usage`. It fetches missing rows using `GET /v1/users/<id>/history?after=<sequence>` in pages of up to 256. It commits each page and its cursor together. Disabling the Usage API withdraws that account from LAN history requests. The independent recording switch controls local collection. Previously synced readings stay in the dashboard. Older agents still appear in the live fleet table. Upgrade a separately installed Usage API host before using the recording switch, so it understands the per-user recording preference. Upgrade the widget or standalone host on each machine to enable recording, and upgrade the dashboard to enable sync.
 
-For custom analytics, query the dashboard SQLite database directly or use `GET /api/history/series` followed by `GET /api/history/trend?series=<id>&days=7`. The database contains the full recorded history. The HTTP trend endpoint returns 24 intervals for the requested 1, 7 or 30 days.
+For custom analytics, query the dashboard SQLite database directly or use `GET /api/history/series` followed by `GET /api/history/trend?series=<id>&days=7`. For daily totals, use `GET /api/history/calendar?series=<id>&month=YYYY-MM`. Omitting the month selects the current month. The database contains the full recorded history. The HTTP trend endpoint returns 24 intervals for the requested 1, 7 or 30 days.
 
 ## Optional standalone host
 

@@ -95,7 +95,7 @@ class ProviderSession {
     };
     // Takes whatever the readers published since the last call.
     Update poll(std::int64_t now = std::time(nullptr));
-    std::optional<LocalHistory> poll_history(int days);
+    std::optional<LocalHistory> poll_history(int month);
     const std::shared_ptr<MockProviders>& mock() const {
         return mock_;
     }
@@ -108,7 +108,7 @@ class ProviderSession {
     bool share_{}, record_{};
     std::future<LocalHistory> history_read_;
     std::chrono::steady_clock::time_point next_history_read_{};
-    int history_days_{};
+    int history_month_{};
     PowerMode power_{PowerMode::Normal};
     void update_usage_api();
     std::unique_ptr<UsageApiSession> usage_api_;

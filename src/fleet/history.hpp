@@ -9,7 +9,7 @@ struct sqlite3;
 namespace usage::fleet {
 std::filesystem::path history_path(bool dashboard);
 std::string current_user_id();
-LocalHistory read_local_history(const std::filesystem::path& path, const std::string& user, int days,
+LocalHistory read_local_history(const std::filesystem::path& path, const std::string& user, int month,
                                 std::int64_t now);
 class Database {
   protected:
@@ -32,6 +32,7 @@ class History : private Database {
     void import(const std::string& source, const std::string& device, const std::string& user,
                 const std::string& username, std::int64_t after, const nlohmann::json& page);
     nlohmann::json series();
+    nlohmann::json calendar(std::int64_t id, int month, std::int64_t now);
     nlohmann::json trend(std::int64_t id, int days, std::int64_t now);
 };
 } // namespace usage::fleet

@@ -330,9 +330,167 @@ void View::appearance_settings(Frame& result) {
                  settings_help, muted);
     ClayWidgets_EndScrollPanel(widgets_.get(), CLAY_ID("AppearanceScroll"));
 }
+void View::history_calendar(const HistoryMonth& month, const std::vector<const WindowHistory*>& series) {
+    const auto now = reference_time_ ? reference_time_ : std::time(nullptr);
+    const Clay_Color muted{166, 187, 208, 255};
+    const auto surface = background_color();
+    std::vector<std::array<Clay_Color, 5>> ramps;
+    for (const auto* window : series) {
+        const bool codex = window->provider == "codex";
+        const auto brand = provider_color(codex ? "Codex" : "Claude", window->window.find("Fable") != std::string::npos);
+        auto& ramp = ramps.emplace_back();
+        constexpr float strength[] = {.10f, .28f, .50f, .75f, 1.f};
+        for (size_t i = 0; i < ramp.size(); ++i) {
+            const float mix = strength[i];
+            ramp[i] = {surface.r + (brand.r - surface.r) * mix, surface.g + (brand.g - surface.g) * mix,
+                       surface.b + (brand.b - surface.b) * mix, 255};
+        }
+    }
+    const char* weekdays[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+    auto row = column(0, 4);
+    row.layout.layoutDirection = CLAY_LEFT_TO_RIGHT;
+    auto cell = column(0, 0);
+    cell.layout.childAlignment.x = CLAY_ALIGN_X_CENTER;
+    cell.layout.childAlignment.y = CLAY_ALIGN_Y_CENTER;
+    auto band = cell;
+    band.layout.sizing.height = CLAY_SIZING_FIXED(18);
+    band.cornerRadius = CLAY_CORNER_RADIUS(3);
+    CLAY_AUTO_ID (column(0, 4)) {
+        CLAY_AUTO_ID (row) {
+            for (auto name : weekdays)
+                CLAY_AUTO_ID (cell) { text(name, 13, muted); }
+        }
+        for (int start = -month.first_weekday; start < month.days; start += 7) {
+            CLAY_AUTO_ID (row) {
+                for (int i = start; i < start + 7; ++i) {
+                    auto tile = cell;
+                    tile.layout.childGap = 1;
+                    tile.layout.sizing.height = CLAY_SIZING_FIXED(18.f + 19.f * static_cast<float>(series.size()));
+                    tile.layout.childAlignment.y = CLAY_ALIGN_Y_TOP;
+                    CLAY_AUTO_ID (tile) {
+                        if (i < 0 || i >= month.days)
+                            continue;
+                        text(label(std::to_string(i + 1)), 14, muted);
+                        if (month.boundaries[i] <= now) {
+                            for (size_t j = 0; j < series.size(); ++j) {
+                                const auto& day = series[j]->days[i];
+                                auto strip = band;
+                                Clay_TextElementConfig config{};
+                                config.fontId = bold_font;
+                                config.fontSize = 15;
+                                config.textColor = text_color(muted);
+                                if (day.burned) {
+                                    const auto fill = ramps[j][day.heat_level()];
+                                    strip.backgroundColor = fill;
+                                    // Choose ink against the actual tint, including dark-theme Codex.
+                                    config.textColor = .299f * fill.r + .587f * fill.g + .114f * fill.b > 128
+                                                           ? Clay_Color{20, 20, 22, 255} : Clay_Color{255, 255, 255, 255};
+                                } else {
+                                    strip.border.color = widgets_->theme.borderColor;
+                                    strip.border.width = CLAY_BORDER_OUTSIDE(1);
+                                }
+                                CLAY_AUTO_ID (strip) {
+                                    const auto value = day.burned ? std::to_string(*day.burned) + "%" :
+                                                       day.samples ? "Base" : "-";
+                                    CLAY_TEXT(string(label(value)), config);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    auto legend = row;
+    legend.layout.childAlignment.y = CLAY_ALIGN_Y_CENTER;
+    CLAY_AUTO_ID (legend) {
+        for (size_t j = 0; j < series.size(); ++j) {
+            text(series[j]->provider == "codex" ? "Codex" : "Claude", settings_help, muted);
+            text("Less", 14, muted);
+            for (const auto shade : ramps[j]) {
+                Clay_ElementDeclaration swatch{};
+                swatch.layout.sizing = {CLAY_SIZING_FIXED(12), CLAY_SIZING_FIXED(10)};
+                swatch.cornerRadius = CLAY_CORNER_RADIUS(2);
+                swatch.backgroundColor = shade;
+                CLAY_AUTO_ID (swatch) {}
+            }
+            text("More", 14, muted);
+        }
+    }
+    wrapped_text("A dash marks a day without readings. Base marks the first reading.", settings_help, muted);
+}
+
 void View::history_settings(Frame& result) {
     const Clay_Color muted{166, 187, 208, 255};
     begin_settings_page("Usage history", "HistoryScroll");
+    const auto current = local_month(reference_time_ ? reference_time_ : std::time(nullptr));
+    const auto month = history_month();
+    const HistoryMonth calendar(month);
+    CLAY_AUTO_ID (setting_row()) {
+        settings_section(label(calendar.title), false);
+        Clay_ElementDeclaration spacer{};
+        spacer.layout.sizing.width = CLAY_SIZING_GROW(0);
+        CLAY_AUTO_ID (spacer) {}
+        ClayWidgets_ButtonOptions previous{}, next{};
+        previous.disabled = month <= 1971 * 12;
+        next.disabled = month >= current;
+        if (ClayWidgets_ButtonEx(widgets_.get(), CLAY_ID("PreviousMonth"), CLAY_STRING("Previous"), previous))
+            selected_month_ = month - 1;
+        if (ClayWidgets_ButtonEx(widgets_.get(), CLAY_ID("NextMonth"), CLAY_STRING("Next"), next)) {
+            selected_month_ = month + 1;
+            if (*selected_month_ == current)
+                selected_month_.reset();
+        }
+    }
+    if (history_.month != month)
+        wrapped_text("Loading history...", settings_help, muted);
+    else if (!history_.error.empty())
+        wrapped_text(history_.error, settings_help, {240, 180, 90, 255});
+    else {
+        std::vector<const WindowHistory*> series;
+        CLAY_AUTO_ID (setting_row()) {
+            for (size_t p = 0; p < history_windows_.size(); ++p) {
+                const char* key = p == 0 ? "codex" : "claude";
+                const char* name = p == 0 ? "Codex" : "Claude";
+                std::vector<const WindowHistory*> choices;
+                std::vector<Clay_String> captions;
+                int32_t selected = 0;
+                for (const auto& window : history_.windows) {
+                    if (window.provider != key)
+                        continue;
+                    if (window.window == history_windows_[p])
+                        selected = static_cast<int32_t>(choices.size());
+                    choices.push_back(&window);
+                    captions.push_back(string(label(std::string(name) + " / " + window.window)));
+                }
+                if (choices.empty())
+                    continue;
+                const auto hidden = static_cast<int32_t>(choices.size());
+                captions.push_back(string(label(std::string("Hide ") + name)));
+                if (history_windows_[p].empty())
+                    selected = hidden;
+                auto selector = column(0, 4);
+                CLAY_AUTO_ID (selector) {
+                    if (ClayWidgets_Combo(widgets_.get(), id(p == 0 ? "CodexHistoryWindow" : "ClaudeHistoryWindow"),
+                                          CLAY_STRING(""), captions.data(), hidden + 1, &selected))
+                        history_windows_[p] = selected == hidden ? std::string{} : choices[selected]->window;
+                    if (selected != hidden) {
+                        series.push_back(choices[selected]);
+                        auto stripe = column(0, 0);
+                        stripe.layout.sizing.height = CLAY_SIZING_FIXED(3);
+                        stripe.backgroundColor = provider_color(name, choices[selected]->window.find("Fable") != std::string::npos);
+                        CLAY_AUTO_ID (stripe) {}
+                    }
+                }
+            }
+        }
+        if (history_.windows.empty())
+            wrapped_text("No readings for this account this month.", settings_help, muted);
+        else if (series.empty())
+            wrapped_text("Choose an allowance window to show usage.", settings_help, muted);
+        if (!series.empty() || history_.windows.empty())
+            history_calendar(calendar, series);
+    }
     result.changed = setting_toggle("RecordHistory", "Record usage history", preferences_.record_history) ||
                      result.changed;
     if (!preferences_.record_history)
@@ -354,50 +512,6 @@ void View::history_settings(Frame& result) {
                               : bytes >= 1024  ? std::to_string(bytes / 1024) + " KiB"
                                                : std::to_string(bytes) + " B";
             wrapped_text("Size on disk: " + size + " (including write-ahead log)", settings_help, muted);
-        }
-    }
-    settings_section("Allowance remaining", true);
-    CLAY_AUTO_ID (fixed_cell(200)) {
-        Clay_String periods[] = {CLAY_STRING("Last 24 hours"), CLAY_STRING("Last 7 days"),
-                                 CLAY_STRING("Last 30 days")};
-        ClayWidgets_Combo(widgets_.get(), CLAY_ID("HistoryPeriod"), CLAY_STRING(""), periods, 3,
-                          &history_period_);
-    }
-    if (history_.days != history_days())
-        wrapped_text("Loading history...", settings_help, muted);
-    else if (!history_.error.empty())
-        wrapped_text(history_.error, settings_help, {240, 180, 90, 255});
-    else if (history_.windows.empty())
-        wrapped_text("No readings for this account in this period.", settings_help, muted);
-    else {
-        wrapped_text("Bars show the lowest remaining allowance from oldest to newest. Gaps have no readings.",
-                     settings_help, muted);
-        for (const auto& series : history_.windows) {
-            const char* provider = series.provider == "codex" ? "Codex" : "Claude";
-            settings_section(label(std::string(provider) + " / " + series.window), false);
-            auto chart = column(0, 2);
-            chart.layout.layoutDirection = CLAY_LEFT_TO_RIGHT;
-            chart.layout.sizing.height = CLAY_SIZING_FIXED(30);
-            CLAY_AUTO_ID (chart) {
-                for (const auto& low : series.lows) {
-                    auto slot = column(0, 0);
-                    slot.layout.sizing.height = CLAY_SIZING_GROW(0);
-                    slot.layout.childAlignment.y = CLAY_ALIGN_Y_BOTTOM;
-                    CLAY_AUTO_ID (slot) {
-                        if (low) {
-                            auto bar = column(0, 0);
-                            bar.layout.sizing.height = CLAY_SIZING_FIXED(1.f + *low * .29f);
-                            bar.backgroundColor = provider_color(provider);
-                            CLAY_AUTO_ID (bar) {
-                            }
-                        }
-                    }
-                }
-            }
-            wrapped_text("Low " + std::to_string(series.low) + "%   High " + std::to_string(series.high) +
-                             "%   Samples " + std::to_string(series.samples) + "   Last reading " +
-                             date(series.last_at),
-                         settings_help, muted);
         }
     }
     ClayWidgets_EndScrollPanel(widgets_.get(), CLAY_ID("HistoryScroll"));

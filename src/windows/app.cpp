@@ -193,7 +193,7 @@ LRESULT CALLBACK App::controller_proc(HWND window, UINT message, WPARAM w, LPARA
         if (message == WM_TIMER) {
             if (app->settings_mode_ && IsWindowVisible(app->popup_) &&
                 app->details_view_.settings_page() == ui::SettingsPage::History) {
-                if (auto report = app->providers_.poll_history(app->details_view_.history_days())) {
+                if (auto report = app->providers_.poll_history(app->details_view_.history_month())) {
                     app->details_view_.set_history(std::move(*report));
                     app->render_details(app->details_pointer_);
                 }

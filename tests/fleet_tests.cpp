@@ -119,9 +119,12 @@ void history_tests() {
 void local_history_tests() {
     const auto path = std::filesystem::temp_directory_path() /
                       ("bartab-history-" + std::to_string(Clock::now().time_since_epoch().count()) + ".db");
-    const auto now = std::time(nullptr);
+    const int month = 2024 * 12 + 1; // February 2024 starts on Thursday and includes a leap day.
+    const usage::HistoryMonth february(month);
+    check(february.days == 29 && february.first_weekday == 3, "Leap month calendar layout");
+    const auto start = february.boundaries[0], now = february.boundaries[14] + 3600;
     const auto user = current_user_id();
-    const auto empty = read_local_history(path, user, 1, now);
+    const auto empty = read_local_history(path, user, month, now);
     check(empty.bytes == 0 && empty.windows.empty() && !std::filesystem::exists(path),
           "Viewing an empty archive does not create a database");
     {
@@ -130,8 +133,8 @@ void local_history_tests() {
         host.open_history(path);
         nlohmann::json provider = {{"status", "ok"},
                                    {"interval_seconds", 60},
-                                   {"last_success_at", now - 86401},
-                                   {"windows", {{{"label", "Weekly"}, {"remaining_percent", 0}}}}};
+                                   {"last_success_at", start - 60},
+                                   {"windows", {{{"label", "Weekly"}, {"remaining_percent", 90}}}}};
         archive.record(user, {{"codex", provider}}, false);
         provider["last_success_at"] = now;
         provider["windows"][0]["remaining_percent"] = 42;
@@ -143,20 +146,48 @@ void local_history_tests() {
         nlohmann::json stopped = {{"record_history", false},
                                   {"codex", provider},
                                   {"claude", {{"status", "disabled"}, {"interval_seconds", 60}}}};
+        stopped["codex"]["last_success_at"] = std::time(nullptr);
         check(host.publish(user, "", stopped.dump(), Clock::now()) &&
                   host.read(user)["providers"]["codex"]["status"] == "ok" &&
                   host.history_page(user, 0)["rows"].size() == 1,
               "Pausing history keeps live sharing and existing records");
-        const auto day = read_local_history(path, user, 1, now);
-        const auto week = read_local_history(path, user, 7, now);
+        const auto shared = archive.page(user, 0);
+        archive.record(user, {{"codex", provider}}, false); // Out-of-order private reading.
+        const auto report = read_local_history(path, user, month, now);
         auto wal = path;
         wal += "-wal";
-        check(day.error.empty() &&
-                  day.bytes == std::filesystem::file_size(path) + std::filesystem::file_size(wal) &&
-                  day.windows.size() == 1 && day.windows[0].samples == 1 && day.windows[0].lows[23] == 42,
-              "Native report measures SQLite files and filters by account and period");
-        check(week.windows.at(0).samples == 2 && week.windows[0].low == 0 && week.windows[0].high == 42,
-              "Public and local-only history merge without duplicates");
+        check(report.error.empty() &&
+                  report.bytes == std::filesystem::file_size(path) + std::filesystem::file_size(wal) &&
+                  report.windows.size() == 1 && report.windows[0].days[14].samples == 2 &&
+                  report.windows[0].days[14].burned == 48 && !report.windows[0].days[13].burned,
+              "Daily usage includes the prior month's baseline and deduplicates private and shared copies");
+
+        History mirror(":memory:");
+        mirror.import(archive.source, "lab", user, "alice", 0, shared);
+        auto calendar = mirror.calendar(1, month, now);
+        check(calendar["days"].size() == 29 && calendar["days"][14]["burned"].is_null() &&
+                  calendar["days"][14]["samples"] == 1 && calendar["days"][15]["future"] == true,
+              "First observation is a baseline and future days are distinct");
+        for (int i = 1; i <= 3; ++i) {
+            provider["last_success_at"] = now + i * 60;
+            provider["windows"][0]["remaining_percent"] = i == 1 ? 32 : i == 2 ? 15 : 5;
+            provider["windows"][0]["resets_at"] = now + (i + 1) * 60;
+            archive.record(user, {{"codex", provider}});
+        }
+        provider["last_success_at"] = february.boundaries[15];
+        archive.record(user, {{"codex", provider}});
+        provider["last_success_at"] = february.boundaries[15] + 60;
+        archive.record(user, {{"codex", provider}});
+        const auto after = mirror.cursor(archive.source, user);
+        mirror.import(archive.source, "lab", user, "alice", after, archive.page(user, after));
+        calendar = mirror.calendar(1, month, february.boundaries[16]);
+        check(calendar["days"][14]["burned"] == 190 && calendar["days"][14]["samples"] == 4 &&
+                  calendar["days"][15]["burned"] == 0,
+              "Daily burn accumulates across resets and can exceed one full allowance");
+        const auto local = read_local_history(path, user, month, february.boundaries[16]);
+        check(local.windows[0].days[14].burned == 238 && local.windows[0].days[15].burned == 0,
+              "Desktop calendar uses the same reset accounting with its private baseline");
+        check(read_local_history(path, user, month + 1, now).windows.empty(), "Month without readings is empty");
     }
     std::filesystem::remove(path);
 }

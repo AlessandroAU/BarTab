@@ -181,8 +181,8 @@ class View {
     SettingsPage settings_page() const {
         return static_cast<SettingsPage>(settings_page_);
     }
-    int history_days() const {
-        return history_period_ == 0 ? 1 : history_period_ == 1 ? 7 : 30;
+    int history_month() const {
+        return selected_month_.value_or(local_month(reference_time_ ? reference_time_ : std::time(nullptr)));
     }
     void set_history(LocalHistory value) {
         history_ = std::move(value);
@@ -224,7 +224,8 @@ class View {
     bool system_light_{};
     bool connection_open_[2]{};
     int32_t settings_page_{};
-    int32_t history_period_{};
+    std::optional<int> selected_month_;
+    std::array<std::string, 2> history_windows_{"Weekly", "Weekly"};
     LocalHistory history_;
     Color system_accent_{0, 120, 212};
     bool light_theme() const;
@@ -259,6 +260,7 @@ class View {
     void providers_settings(const Usage& data, Frame& result, std::int64_t now);
     void context_menu(Frame& result);
     void general_settings(Frame& result);
+    void history_calendar(const HistoryMonth& month, const std::vector<const WindowHistory*>& series);
     void history_settings(Frame& result);
     // Returns whether it drew anything: an updater can be unavailable.
     bool update_settings(Frame& result, bool divider);

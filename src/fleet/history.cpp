@@ -64,6 +64,35 @@ class Statement {
     sqlite3* db_;
     sqlite3_stmt* stmt_{};
 };
+// The row preceding the month supplies the baseline for its first reading. Both archives
+// return rows in time order, with the shared copy first when a reading was saved twice.
+void collect_days(Statement& readings, const HistoryMonth& month, std::array<HistoryDay, 31>& days) {
+    std::int64_t previous_at{}, previous_reset{};
+    int previous_remaining{}, day = 0;
+    while (readings.row()) {
+        const auto at = readings.number(0);
+        if (at == previous_at)
+            continue;
+        const int remaining = static_cast<int>(readings.number(1));
+        const auto next_reset = readings.number(2);
+        if (at >= month.boundaries[0]) {
+            while (day + 1 < month.days && at >= month.boundaries[day + 1])
+                ++day;
+            auto& bucket = days[day];
+            ++bucket.samples;
+            if (previous_at) {
+                // A provider can repeat the expired timestamp until it refreshes the window.
+                const bool reset = previous_reset > 0 && previous_reset <= at &&
+                                   (next_reset > previous_reset || (!next_reset && previous_reset > previous_at));
+                const int drop = std::max(0, (reset ? 100 : previous_remaining) - remaining);
+                bucket.burned = bucket.burned.value_or(0) + drop;
+            }
+        }
+        previous_at = at;
+        previous_remaining = remaining;
+        previous_reset = next_reset;
+    }
+}
 } // namespace
 
 std::string current_user_id() {
@@ -134,10 +163,10 @@ Database::~Database() {
     sqlite3_close(db_);
 }
 
-LocalHistory read_local_history(const std::filesystem::path& path, const std::string& user, int days,
+LocalHistory read_local_history(const std::filesystem::path& path, const std::string& user, int month,
                                 std::int64_t now) {
     LocalHistory report;
-    report.days = days;
+    report.month = month;
     try {
         report.path = std::filesystem::absolute(path).u8string();
         if (!std::filesystem::exists(path)) {
@@ -157,39 +186,44 @@ LocalHistory read_local_history(const std::filesystem::path& path, const std::st
         std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
         check(raw, opened);
         sqlite3_busy_timeout(raw, 1000);
-        if (days != 1 && days != 7 && days != 30)
-            throw std::runtime_error("Unknown history period");
-        std::string sql = "SELECT provider,window,(sampled_at-?2)/?4,MIN(remaining_percent),"
-                          "MAX(remaining_percent),COUNT(*),MAX(sampled_at) FROM ("
-                          "SELECT provider,window,sampled_at,remaining_percent FROM journal "
-                          "WHERE user_id=?1 AND sampled_at BETWEEN ?2 AND ?3";
+        const HistoryMonth calendar(month);
+        const auto start = calendar.boundaries[0];
+        const auto end = std::min(calendar.boundaries[calendar.days] - 1, now);
         Statement tables(raw, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='private_readings'");
-        if (tables.row())
-            sql += " UNION ALL SELECT provider,window,sampled_at,remaining_percent FROM private_readings p "
-                   "WHERE user_id=?1 AND sampled_at BETWEEN ?2 AND ?3 AND NOT EXISTS "
-                   "(SELECT 1 FROM journal j WHERE j.user_id=p.user_id AND j.provider=p.provider "
-                   "AND j.window=p.window AND j.sampled_at=p.sampled_at)";
-        sql += ") GROUP BY 1,2,3 ORDER BY 1,2,3";
-        Statement q(raw, sql.c_str());
-        q.bind(1, user);
-        q.bind(2, now - days * 86400 + 1);
-        q.bind(3, now);
-        q.bind(4, days * 3600);
-        while (q.row()) {
-            const auto provider = q.text(0), window = q.text(1);
-            if (report.windows.empty() || report.windows.back().provider != provider ||
-                report.windows.back().window != window) {
-                report.windows.emplace_back();
-                report.windows.back().provider = provider;
-                report.windows.back().window = window;
-            }
-            auto& w = report.windows.back();
-            const int low = static_cast<int>(q.number(3));
-            w.lows.at(static_cast<size_t>(q.number(2))) = low;
-            w.low = std::min(w.low, low);
-            w.high = std::max(w.high, static_cast<int>(q.number(4)));
-            w.samples += q.number(5);
-            w.last_at = std::max(w.last_at, q.number(6));
+        const bool has_private = tables.row();
+        std::string list = "SELECT DISTINCT provider,window FROM journal WHERE user_id=?1 "
+                           "AND sampled_at BETWEEN ?2 AND ?3";
+        if (has_private)
+            list += " UNION SELECT provider,window FROM private_readings WHERE user_id=?1 "
+                    "AND sampled_at BETWEEN ?2 AND ?3";
+        list += " ORDER BY 1,2";
+        Statement windows(raw, list.c_str());
+        windows.bind(1, user);
+        windows.bind(2, start);
+        windows.bind(3, end);
+
+        auto source_rows = [](const std::string& table, int priority) {
+            const std::string filter = " WHERE user_id=?1 AND provider=?2 AND window=?3";
+            return "SELECT sampled_at,remaining_percent,resets_at," + std::to_string(priority) +
+                   " FROM " + table + filter + " AND sampled_at BETWEEN COALESCE((SELECT MAX(sampled_at) "
+                   "FROM " + table + filter + " AND sampled_at<?4),?4) AND ?5";
+        };
+        auto sql = source_rows("journal", 0);
+        if (has_private)
+            sql += " UNION ALL " + source_rows("private_readings", 1);
+        sql += " ORDER BY 1,4";
+        Statement readings(raw, sql.c_str());
+        while (windows.row()) {
+            auto& series = report.windows.emplace_back();
+            series.provider = windows.text(0);
+            series.window = windows.text(1);
+            readings.bind(1, user);
+            readings.bind(2, series.provider);
+            readings.bind(3, series.window);
+            readings.bind(4, start);
+            readings.bind(5, end);
+            collect_days(readings, calendar, series.days);
+            readings.reset();
         }
     } catch (const std::exception& e) {
         report.error = e.what();
@@ -230,7 +264,8 @@ AgentHistory::AgentHistory(const std::filesystem::path& path) : Database(path) {
          "CREATE INDEX IF NOT EXISTS journal_user_time ON journal(user_id,sampled_at);"
          "CREATE TABLE IF NOT EXISTS private_readings(user_id TEXT NOT NULL, provider TEXT NOT NULL,"
          "window TEXT NOT NULL, sampled_at INTEGER NOT NULL, remaining_percent INTEGER NOT NULL,"
-         "resets_at INTEGER, PRIMARY KEY(user_id,sampled_at,provider,window)) WITHOUT ROWID");
+         "resets_at INTEGER, PRIMARY KEY(user_id,sampled_at,provider,window)) WITHOUT ROWID;"
+         "CREATE INDEX IF NOT EXISTS private_window_time ON private_readings(user_id,provider,window,sampled_at)");
     Statement q(db_, "SELECT source FROM identity WHERE id=1");
     if (!q.row())
         throw std::runtime_error("Missing history identity");
@@ -362,7 +397,7 @@ void History::import(const std::string& source, const std::string& device, const
 
 nlohmann::json History::series() {
     std::lock_guard lock(mutex_);
-    Statement q(db_, "SELECT id,device,username,user_id,provider,window FROM series ORDER BY "
+    Statement q(db_, "SELECT id,device,username,user_id,provider,window,source FROM series ORDER BY "
                      "device,username,user_id,provider,window");
     auto rows = nlohmann::json::array();
     while (q.row())
@@ -371,9 +406,29 @@ nlohmann::json History::series() {
                         {"username", q.text(2)},
                         {"user_id", q.text(3)},
                         {"provider", q.text(4)},
-                        {"window", q.text(5)}});
+                        {"window", q.text(5)},
+                        {"source", q.text(6)}});
     return rows;
 }
+nlohmann::json History::calendar(std::int64_t id, int month, std::int64_t now) {
+    const HistoryMonth calendar(month);
+    std::lock_guard lock(mutex_);
+    Statement readings(db_, "SELECT sampled_at,remaining_percent,resets_at FROM readings WHERE series_id=?1 "
+                            "AND sampled_at BETWEEN COALESCE((SELECT MAX(sampled_at) FROM readings "
+                            "WHERE series_id=?1 AND sampled_at<?2),?2) AND ?3 ORDER BY sampled_at");
+    readings.bind(1, id);
+    readings.bind(2, calendar.boundaries[0]);
+    readings.bind(3, std::min(calendar.boundaries[calendar.days] - 1, now));
+    std::array<HistoryDay, 31> days{};
+    collect_days(readings, calendar, days);
+    auto result = nlohmann::json::array();
+    for (int i = 0; i < calendar.days; ++i)
+        result.push_back({{"burned", days[i].burned ? nlohmann::json(*days[i].burned) : nlohmann::json(nullptr)},
+                          {"level", days[i].heat_level()}, {"samples", days[i].samples}, {"future", calendar.boundaries[i] > now}});
+    return {{"month", month}, {"title", calendar.title}, {"first_weekday", calendar.first_weekday},
+            {"current_month", local_month(now)}, {"days", std::move(result)}};
+}
+
 nlohmann::json History::trend(std::int64_t id, int days, std::int64_t now) {
     const auto start = now - days * 86400 + 1;
     const int width = days * 3600; // 24 equally spaced buckets for every range.

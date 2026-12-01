@@ -939,17 +939,29 @@ int main() {
                   !settings.preferences().usage_api, "General settings can turn off the default Usage API");
         click_in(settings, live, "NavHistory");
         usage::LocalHistory history;
-        history.days = 1;
+        history.month = settings.history_month();
         history.path = "/home/alice/.local/state/bartab/usage-history.sqlite3";
         history.bytes = 8192;
         history.windows.emplace_back();
         history.windows.back().provider = "codex";
         history.windows.back().window = "Weekly";
+        history.windows.back().days[0] = {18, 2};
+        history.windows.emplace_back();
+        history.windows.back().provider = "claude";
+        history.windows.back().window = "Weekly";
+        history.windows.back().days[0] = {53, 3};
         settings.set_history(std::move(history));
         actual = settings.frame(live, neutral(), usage::ui::settings_width, usage::ui::settings_height);
         check(contains(actual.commands, "Codex / Weekly") &&
-                  contains(actual.commands, "Size on disk: 8 KiB (including write-ahead log)"),
-              "Native history page shows recorded windows and storage size");
+                  contains(actual.commands, "Claude / Weekly") && contains(actual.commands, "Mon") &&
+                  contains(actual.commands, "18%") && contains(actual.commands, "53%"),
+              "Native calendar shows weekdays, the selected allowance and exact daily burn");
+        const int current_month = settings.history_month();
+        click_in(settings, live, "PreviousMonth");
+        check(settings.history_month() == current_month - 1, "Calendar can browse the previous month");
+        click_in(settings, live, "NextMonth");
+        check(settings.history_month() == current_month, "Calendar can return to the current month");
+        check(scroll_to_bottom(settings, live, "HistoryScroll", "RecordHistory"), "Can reach history settings");
         check(settings.preferences().record_history && click_in(settings, live, "RecordHistory").changed &&
                   !settings.preferences().record_history && !settings.preferences().usage_api,
               "History recording is independent of LAN sharing");

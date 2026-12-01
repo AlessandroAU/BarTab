@@ -68,6 +68,34 @@ int run(const std::vector<std::string>& args) {
     http.Get("/dashboard.js", [](const auto&, auto& r) { r.set_content(assets::js, "text/javascript"); });
     http.Get("/api/history/series",
              [&](const auto&, auto& r) { r.set_content(history.series().dump(), "application/json"); });
+    http.Get("/api/history/calendar", [&](const httplib::Request& req, httplib::Response& r) {
+        const auto id = req.get_param_value("series");
+        std::int64_t series{};
+        const auto parsed = std::from_chars(id.data(), id.data() + id.size(), series);
+        const auto now = std::time(nullptr);
+        const int current = usage::local_month(now);
+        int month = current;
+        if (req.has_param("month")) {
+            const auto value = req.get_param_value("month");
+            if (value.size() != 7 || value[4] != '-' ||
+                value.find_first_not_of("0123456789") != 4 ||
+                value.find_first_not_of("0123456789", 5) != std::string::npos) {
+                r.status = 400;
+                return;
+            }
+            const int m = std::stoi(value.substr(5));
+            month = std::stoi(value.substr(0, 4)) * 12 + m - 1;
+            if (m < 1 || m > 12 || month < 1971 * 12 || month > current) {
+                r.status = 400;
+                return;
+            }
+        }
+        if (parsed.ec != std::errc{} || parsed.ptr != id.data() + id.size() || series <= 0) {
+            r.status = 400;
+            return;
+        }
+        r.set_content(history.calendar(series, month, now).dump(), "application/json");
+    });
     http.Get("/api/history/trend", [&](const httplib::Request& req, httplib::Response& r) {
         const auto id = req.get_param_value("series");
         const auto range = req.get_param_value("days");

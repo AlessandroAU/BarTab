@@ -217,31 +217,31 @@ ProviderSession::Update ProviderSession::poll(std::int64_t now) {
                    (claude_changed && !reset_windows(claude_before, usage_.claude, now).empty());
     return result;
 }
-std::optional<LocalHistory> ProviderSession::poll_history(int days) {
+std::optional<LocalHistory> ProviderSession::poll_history(int month) {
     using namespace std::chrono_literals;
     if (history_read_.valid()) {
         if (history_read_.wait_for(0s) != std::future_status::ready)
             return {};
         auto report = history_read_.get();
-        if (report.days == days)
+        if (report.month == month)
             return report;
     }
     const auto now = std::chrono::steady_clock::now();
-    if (history_days_ == days && now < next_history_read_)
+    if (history_month_ == month && now < next_history_read_)
         return {};
-    history_days_ = days;
+    history_month_ = month;
     next_history_read_ = now + 5s;
     LocalHistory report;
-    report.days = days;
+    report.month = month;
 #if defined(_WIN32) || defined(__linux__)
     if (allow_usage_api_) {
-        history_read_ = std::async(std::launch::async, [days] {
+        history_read_ = std::async(std::launch::async, [month] {
             try {
-                return fleet::read_local_history(fleet::history_path(false), fleet::current_user_id(), days,
+                return fleet::read_local_history(fleet::history_path(false), fleet::current_user_id(), month,
                                                  std::time(nullptr));
             } catch (const std::exception& e) {
                 LocalHistory failure;
-                failure.days = days;
+                failure.month = month;
                 failure.error = e.what();
                 return failure;
             }

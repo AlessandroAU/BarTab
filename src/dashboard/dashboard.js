@@ -355,42 +355,82 @@ refresh();
 
 let historyRequest = 0;
 let historyTimer;
-const seriesPicker = byId("history-series");
-const daysPicker = byId("history-days");
+const accountPicker = byId("history-account");
+const chosenWindows = {codex: "Weekly", claude: "Weekly"};
+const providerName = key => key === "codex" ? "Codex" : "Claude";
+const palette = series => series.provider === "claude" && series.window.includes("Fable") ? "fable" : series.provider;
+let selectedMonth = null;
+let displayedMonth, currentMonth;
 
-function drawHistory(trend) {
-    const chart = byId("history-chart"), values = byId("history-values");
-    const intervals = new Map(trend.buckets.map(b => [b.index, b]));
-    const bars = node("div", "history-bars");
-    bars.setAttribute("aria-hidden", "true"); // The interval table provides exact values.
-    for (let i = 0; i < 24; ++i) {
-        const b = intervals.get(i);
-        const start = when(trend.start + i * trend.bucket_seconds);
-        const slot = node("div", "history-slot");
-        const tr = node("tr");
-        for (const text of [start, b ? b.min + "%" : "—", b ? b.max + "%" : "—", b?.count || 0])
-            tr.append(node("td", "", text));
-        values.append(tr);
-        if (b) {
-            const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-            svg.setAttribute("viewBox", "0 0 10 102");
-            svg.setAttribute("preserveAspectRatio", "none");
-            for (const [value, color] of [[b.max, "#94c9bd"], [b.min, "#08665e"]]) {
-                const rect = document.createElementNS(svg.namespaceURI, "rect");
-                rect.setAttribute("width", "10");
-                rect.setAttribute("y", String(100 - value));
-                rect.setAttribute("height", String(value + 1));
-                rect.setAttribute("fill", color);
-                svg.append(rect);
-            }
-            slot.append(svg);
-        }
-        slot.title = start + (b ? " · " + b.min + "–" + b.max + "% remaining · " + b.count + " samples" : " · No readings");
-        bars.append(slot);
+function monthParam(month) {
+    return Math.floor(month / 12) + "-" + String(month % 12 + 1).padStart(2, "0");
+}
+
+function drawHistory(series, calendars) {
+    const calendar = calendars[0];
+    displayedMonth = calendar.month;
+    currentMonth = calendar.current_month;
+    byId("history-month").textContent = calendar.title;
+    byId("previous-month").disabled = displayedMonth <= 1971 * 12;
+    byId("next-month").disabled = displayedMonth >= currentMonth;
+    const grid = node("div", "month-grid");
+    for (const name of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
+        grid.append(node("span", "weekday", name));
+    for (let i = 0; i < calendar.first_weekday; ++i) grid.append(node("span"));
+    calendar.days.forEach(({future}, i) => {
+        const cell = node("div", "calendar-day" + (future ? " future" : ""));
+        cell.append(node("span", "", String(i + 1)));
+        if (!future) series.forEach((s, j) => {
+            const {burned, level, samples} = calendars[j].days[i];
+            const amount = burned !== null ? burned + "%" : samples ? "Base" : "–";
+            const band = node("strong", "heat-band " + palette(s) + (burned === null ? " heat-empty" : " heat-" + level));
+            const name = providerName(s.provider) + " / " + s.window;
+            band.append(node("span", "sr-only", name + " "), document.createTextNode(amount));
+            band.title = name + " · " + (burned !== null ? amount + " used" : samples ? "First reading" : "No readings");
+            cell.append(band);
+        });
+        grid.append(cell);
+    });
+    const legend = node("div", "heat-legend");
+    for (const s of series) {
+        const scale = node("div", "heat-scale " + palette(s));
+        scale.append(node("span", "", providerName(s.provider)), node("small", "", "Less"));
+        for (let i = 0; i <= 4; ++i) scale.append(node("i", "heat-" + i));
+        scale.append(node("small", "", "More"));
+        legend.append(scale);
     }
-    const axis = node("div", "history-axis");
-    axis.append(node("span", "", when(trend.start)), node("span", "", when(trend.end)));
-    chart.append(bars, axis);
+    byId("history-chart").replaceChildren(grid, legend,
+        node("p", "calendar-note", "Percentages show observed allowance used in the dashboard host’s local time. A dash means no readings. Base marks the first reading."));
+}
+
+function historySelection(series) {
+    const accounts = new Map();
+    for (const s of series) {
+        const key = JSON.stringify([s.source, s.user_id]);
+        if (!accounts.has(key)) accounts.set(key, []);
+        accounts.get(key).push(s);
+    }
+    const previous = accountPicker.value;
+    accountPicker.replaceChildren(...Array.from(accounts, ([key, [s]]) => {
+        const account = s.username && s.username !== s.user_id ? s.username + " (" + s.user_id + ")" : s.user_id;
+        return new Option(s.device + " · " + account, key);
+    }));
+    if (accounts.has(previous)) accountPicker.value = previous;
+    const windows = accounts.get(accountPicker.value) || [];
+    const selected = [];
+    for (const provider of providers) {
+        const picker = byId(provider + "-window");
+        const choices = windows.filter(s => s.provider === provider);
+        picker.parentElement.hidden = !choices.length;
+        if (!choices.length) continue;
+        picker.replaceChildren(...choices.map(s => new Option(s.window, s.window)), new Option("Hidden", ""));
+        if (!chosenWindows[provider] || choices.some(s => s.window === chosenWindows[provider]))
+            picker.value = chosenWindows[provider];
+        const active = choices.find(s => s.window === picker.value);
+        picker.parentElement.className = active ? palette(active) : "inactive";
+        if (active) selected.push(active);
+    }
+    return selected;
 }
 
 async function historyJson(path) {
@@ -405,32 +445,25 @@ async function loadHistory() {
     try {
         const series = await historyJson("/api/history/series");
         if (request !== historyRequest) return;
-        const previous = seriesPicker.value;
-        seriesPicker.replaceChildren(...series.map(s => {
-            const account = s.username && s.username !== s.user_id ? s.username + " (" + s.user_id + ")" : s.user_id;
-            return new Option([s.device, account, s.provider, s.window].join(" · "), String(s.id));
+        const selected = historySelection(series);
+        const calendars = await Promise.all(selected.map(s => {
+            const params = new URLSearchParams({series: s.id});
+            if (selectedMonth !== null) params.set("month", monthParam(selectedMonth));
+            return historyJson("/api/history/calendar?" + params);
         }));
-        if (series.some(s => String(s.id) === previous)) seriesPicker.value = previous;
-        const trend = series.length ? await historyJson("/api/history/trend?" +
-            new URLSearchParams({series: seriesPicker.value, days: daysPicker.value})) : null;
         if (request !== historyRequest) return;
-        byId("history-chart").replaceChildren();
-        byId("history-values").replaceChildren();
-        byId("history-details").hidden = !trend?.buckets.length;
-        if (!trend) message.textContent = "Waiting for an agent with recorded usage history.";
-        else if (!trend.buckets.length) message.textContent = "No readings in this period.";
-        else {
-            const count = trend.buckets.reduce((n, b) => n + b.count, 0);
-            const low = Math.min(...trend.buckets.map(b => b.min)), high = Math.max(...trend.buckets.map(b => b.max));
-            message.textContent = count + (count === 1 ? " sample" : " samples") + " · Lowest " + low +
-                "% · Highest " + high + "% · Dark bars show the low for each interval, light bars show the high.";
-            drawHistory(trend);
+        document.querySelector(".calendar-nav").hidden = !selected.length;
+        if (selected.length) {
+            drawHistory(selected, calendars);
+            message.textContent = calendars.some(c => c.days.some(d => d.samples)) ? "" : "No readings for the selected windows this month.";
+        } else {
+            message.textContent = series.length ? "Choose an allowance window to show usage." : "Waiting for an agent with recorded usage history.";
+            byId("history-chart").replaceChildren();
         }
     } catch {
         if (request === historyRequest) {
             message.textContent = "Could not load usage history. Retrying automatically.";
             byId("history-chart").replaceChildren();
-            byId("history-details").hidden = true;
         }
     } finally {
         if (request === historyRequest) historyTimer = setTimeout(loadHistory, 30000);
@@ -446,7 +479,21 @@ function selectView() {
     ++historyRequest;
     if (history) loadHistory();
 }
-seriesPicker.addEventListener("change", loadHistory);
-daysPicker.addEventListener("change", loadHistory);
+accountPicker.addEventListener("change", loadHistory);
+for (const provider of providers) {
+    byId(provider + "-window").addEventListener("change", event => {
+        chosenWindows[provider] = event.target.value;
+        loadHistory();
+    });
+}
+byId("previous-month").addEventListener("click", () => {
+    selectedMonth = displayedMonth - 1;
+    loadHistory();
+});
+byId("next-month").addEventListener("click", () => {
+    const next = displayedMonth + 1;
+    selectedMonth = next >= currentMonth ? null : next;
+    loadHistory();
+});
 window.addEventListener("hashchange", selectView);
 selectView();

@@ -50,7 +50,7 @@ endif()
 #   the app         one native host per desktop: src/windows (Win32) and
 #                   src/linux (X11, including XWayland)
 
-add_library(usage_core STATIC src/core/usage.cpp src/core/codex.cpp src/core/claude.cpp src/core/provider_protocol.cpp
+add_library(usage_core STATIC src/core/history.cpp src/core/usage.cpp src/core/codex.cpp src/core/claude.cpp src/core/provider_protocol.cpp
     src/core/mock_provider.cpp src/core/update.cpp)
 target_include_directories(usage_core SYSTEM PRIVATE vendor/nlohmann)
 if(MSVC)

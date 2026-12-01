@@ -58,16 +58,22 @@
     <section id="history-view" hidden aria-labelledby="history-heading">
       <div class="title-row"><h1 id="history-heading">Usage history</h1></div>
       <div class="ledger history-panel">
-        <div class="toolbar"><h2>Allowance remaining</h2>
-          <div class="filters"><select id="history-series" aria-label="Machine, account and allowance window"></select>
-            <select id="history-days" aria-label="History period"><option value="1">Last 24 hours</option>
-              <option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></div>
+        <div class="toolbar"><h2>Daily allowance used</h2>
+          <div class="filters"><select id="history-account" aria-label="Machine and account"></select></div>
         </div>
-        <p id="history-message" role="status"></p>
-        <div id="history-chart"></div>
-        <details id="history-details" hidden><summary>Readings by interval</summary>
-          <table><thead><tr><th>Interval start</th><th>Lowest</th><th>Highest</th><th>Samples</th></tr></thead>
-            <tbody id="history-values"></tbody></table></details>
+        <div class="calendar-body">
+          <div class="calendar-nav" hidden>
+            <h3 id="history-month"></h3>
+            <div class="pager"><button id="previous-month" aria-label="Previous month">Previous</button>
+              <button id="next-month" aria-label="Next month">Next</button></div>
+          </div>
+          <div class="filters history-windows">
+            <label hidden>Codex <select id="codex-window" aria-label="Codex allowance window"></select></label>
+            <label hidden>Claude <select id="claude-window" aria-label="Claude allowance window"></select></label>
+          </div>
+          <p id="history-message" role="status"></p>
+          <div id="history-chart"></div>
+        </div>
       </div>
     </section>
   </main>
