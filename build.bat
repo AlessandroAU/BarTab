@@ -2,8 +2,17 @@
 setlocal
 set "configuration=%~1"
 if not defined configuration set "configuration=Release"
+set "build_dir=%~dp0build"
+set "lto_option="
+rem Fast: Release flags without link-time optimization, for a quicker local
+rem build. Its own build tree, so switching modes does not rebuild everything.
+if /I "%configuration%"=="Fast" (
+    set "configuration=Release"
+    set "build_dir=%~dp0build-fast"
+    set "lto_option=-DBARTAB_ENABLE_LTO=OFF"
+)
 if /I not "%configuration%"=="Release" if /I not "%configuration%"=="Debug" (
-    echo Usage: build.bat [Release^|Debug] ["CMake generator"]
+    echo Usage: build.bat [Release^|Fast^|Debug] ["CMake generator"]
     exit /b 1
 )
 set "generator=%~2"
@@ -45,7 +54,7 @@ if not defined compiler (
         exit /b 1
     )
 )
-cmake -S "%~dp0." -B "%~dp0build" -G "%generator%" -A x64
+cmake -S "%~dp0." -B "%build_dir%" -G "%generator%" -A x64 %lto_option%
 if errorlevel 1 (
     echo CMake configure failed. Install the Visual Studio Desktop development with C++ workload and Windows SDK.
     exit /b 1
@@ -55,11 +64,11 @@ taskkill /F /IM BarTab.exe >nul 2>&1
 taskkill /F /IM BarTabDebug.exe >nul 2>&1
 taskkill /F /IM BarTabDebug.exe >nul 2>&1
 rem No existing process is normal; the build command supplies the next exit code.
-cmake --build "%~dp0build" --config "%configuration%"
+cmake --build "%build_dir%" --config "%configuration%" --parallel
 if errorlevel 1 exit /b 1
-ctest --test-dir "%~dp0build" -C "%configuration%" --output-on-failure
+ctest --test-dir "%build_dir%" -C "%configuration%" --output-on-failure
 if errorlevel 1 exit /b 1
-cmake --install "%~dp0build" --config "%configuration%" --prefix "%~dp0bin"
+cmake --install "%build_dir%" --config "%configuration%" --prefix "%~dp0bin"
 if errorlevel 1 (
     echo Could not install the executable. Quit BarTab before rebuilding.
     exit /b 1

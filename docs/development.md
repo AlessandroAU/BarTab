@@ -9,11 +9,12 @@ How BarTab is built, how it works inside, and how to test it and regenerate its 
 Requires Visual Studio 2022 (Desktop development with C++), a Windows SDK, and CMake 3.22+. Clone with `git clone --recursive`, or run `git submodule update --init --recursive` in an existing checkout: clay-widgets is a git submodule and brings the Clay, raylib and FreeType revisions it is tested against. Once fetched, builds need no network access. At runtime you need Windows system DLLs and an OpenGL 3.3-capable driver — no .NET and no Visual C++ redistributable, since the MSVC runtime and all libraries are linked statically.
 
 ```powershell
-.\build.bat   # configure, compile, run the tests, install to bin\
-.\run.bat     # start the installed build
+.\build.bat        # configure, compile, run the tests, install to bin\
+.\build.bat Fast   # the same without link-time optimization, much quicker
+.\run.bat          # start the installed build
 ```
 
-Both scripts stop any running instance first. Windows Release builds optimize for size, enable link-time optimization across the app and static libraries, remove unused code/data, fold identical sections, and omit debug symbols. Debug builds retain their normal debugging settings. LTO can be disabled when configuring with `-DBARTAB_ENABLE_LTO=OFF`. The taskbar widget, the hover card and the settings window each have a **Bold text** switch, which asks Windows for the UI font family's bold face; a family without a real bold face is left alone rather than smeared.
+Both scripts stop any running instance first. Windows Release builds optimize for size, enable link-time optimization across the app and static libraries, remove unused code/data, fold identical sections, and omit debug symbols. Debug builds retain their normal debugging settings. LTO can be disabled when configuring with `-DBARTAB_ENABLE_LTO=OFF`; `build.bat Fast` does that in its own `build-fast\` tree, so switching between it and `build.bat` does not rebuild everything. Every executable links whole-program code from the shared libraries under LTO, so Fast suits local iteration, while released builds use `build.bat`. The taskbar widget, the hover card and the settings window each have a **Bold text** switch, which asks Windows for the UI font family's bold face; a family without a real bold face is left alone rather than smeared.
 
 Equivalent CMake commands:
 

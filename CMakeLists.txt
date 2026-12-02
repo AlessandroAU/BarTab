@@ -36,6 +36,14 @@ if(MSVC)
         add_link_options("$<$<CONFIG:Release,MinSizeRel>:/LTCG>")
     endif()
     add_compile_options(/W4 /WX /permissive- /utf-8)
+    if(CMAKE_GENERATOR MATCHES "^Visual Studio")
+        # MSBuild otherwise compiles each project's sources one at a time.
+        # Set in the global flags so raylib, which resets directory options,
+        # gets it too.
+        foreach(language C CXX)
+            string(APPEND CMAKE_${language}_FLAGS " /MP")
+        endforeach()
+    endif()
 else()
     add_compile_options(-Wall -Wextra -Wpedantic -Werror)
 endif()
@@ -53,6 +61,8 @@ endif()
 add_library(usage_core STATIC src/core/history.cpp src/core/usage.cpp src/core/codex.cpp src/core/claude.cpp src/core/provider_protocol.cpp
     src/core/mock_provider.cpp src/core/update.cpp)
 target_include_directories(usage_core SYSTEM PRIVATE vendor/nlohmann)
+# Most of these sources parse the 25k-line JSON header; parse it once.
+target_precompile_headers(usage_core PRIVATE <json.hpp>)
 if(MSVC)
     target_compile_definitions(usage_core PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
@@ -171,6 +181,8 @@ add_library(usage_host STATIC
 )
 target_link_libraries(usage_host PUBLIC usage_core)
 target_include_directories(usage_host SYSTEM PRIVATE vendor/nlohmann)
+# Provider polling, the Usage API and the fleet sources all use the JSON header.
+target_precompile_headers(usage_host PRIVATE <json.hpp>)
 # The simulated release server signs its fake release.
 target_link_libraries(usage_host PRIVATE monocypher)
 target_compile_definitions(usage_host PRIVATE BARTAB_VERSION="${PROJECT_VERSION}")
