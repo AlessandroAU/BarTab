@@ -2,6 +2,7 @@
 #include "core/settings_edit.hpp"
 #include "core/widget_drag.hpp"
 #include "host/providers.hpp"
+#include "host/startup.hpp"
 #include "host/updater.hpp"
 #include "linux/x11.hpp"
 #include "ui/raylib_renderer.hpp"
@@ -40,6 +41,8 @@ class App {
     ui::View menu_view_{ui::Surface::Menu, ui::Renderer::measure_callback, &renderer_};
     Usage usage_;
     std::shared_ptr<host::MockProviders> mock_;
+    // The debug build keeps a start-at-login entry of its own.
+    host::StartupEntry startup_entry() const { return mock_ ? host::StartupEntry::Debug : host::StartupEntry::App; }
     host::ProviderSession providers_;
     std::size_t mock_preset_{};
     // Null in the debug build and smoke tests, which never update themselves.

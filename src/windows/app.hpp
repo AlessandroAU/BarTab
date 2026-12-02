@@ -6,6 +6,7 @@
 #include "core/widget_drag.hpp"
 #include "host/providers.hpp"
 #include "host/simulated_update.hpp"
+#include "host/startup.hpp"
 #include "ui/raylib_renderer.hpp"
 #include <shellapi.h>
 #include <filesystem>
@@ -55,6 +56,8 @@ class App {
   private:
     Usage usage_;
     std::shared_ptr<host::MockProviders> mock_;
+    // The debug build keeps a start-at-login entry of its own.
+    host::StartupEntry startup_entry() const { return mock_ ? host::StartupEntry::Debug : host::StartupEntry::App; }
     host::ProviderSession providers_;
     std::function<void()> open_mock_panel_;
     // Null in smoke tests, and in the debug build until its panel simulates an update.

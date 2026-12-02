@@ -10,7 +10,7 @@ void App::show_menu() {
     HMENU menu = CreatePopupMenu();
     if (!menu)
         return;
-    const auto startup = host::startup_state();
+    const auto startup = host::startup_state(startup_entry());
     AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(Choice::Settings), L"Settings");
     if (open_mock_panel_)
         AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(Choice::Debug), L"Mock providers...");
@@ -54,7 +54,7 @@ void App::choose_menu(ui::Frame::MenuChoice choice) {
             open_mock_panel_();
         break;
     case Choice::Startup: {
-        const auto error = host::set_startup(!host::startup_state().enabled);
+        const auto error = host::set_startup(!host::startup_state(startup_entry()).enabled, startup_entry());
         if (!error.empty()) {
             const auto message = L"Could not change Start at boot.\n\n" + widen(error);
             MessageBoxW(controller_, message.c_str(), L"BarTab", MB_OK | MB_ICONERROR);

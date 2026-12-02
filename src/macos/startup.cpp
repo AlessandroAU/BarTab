@@ -6,11 +6,14 @@
 namespace usage::host {
 namespace {
 // A per-user LaunchAgent, which launchd runs at login.
-std::filesystem::path agent_path() {
+std::string label(StartupEntry entry) {
+    return entry == StartupEntry::Debug ? "com.bartab.debug" : "com.bartab.app";
+}
+std::filesystem::path agent_path(StartupEntry entry) {
     const char* home = std::getenv("HOME");
     if (!home || !*home)
         return {};
-    return std::filesystem::path(home) / "Library/LaunchAgents/com.bartab.app.plist";
+    return std::filesystem::path(home) / "Library/LaunchAgents" / (label(entry) + ".plist");
 }
 std::string escaped(const std::string& value) {
     std::string result;
@@ -27,15 +30,15 @@ std::string escaped(const std::string& value) {
     return result;
 }
 } // namespace
-StartupState startup_state() {
-    const auto path = agent_path();
+StartupState startup_state(StartupEntry entry) {
+    const auto path = agent_path(entry);
     if (path.empty())
         return {false, "No home folder to keep a LaunchAgent in."};
     std::error_code error;
     return {std::filesystem::exists(path, error), {}};
 }
-std::string set_startup(bool enabled) {
-    const auto path = agent_path();
+std::string set_startup(bool enabled, StartupEntry entry) {
+    const auto path = agent_path(entry);
     if (path.empty())
         return "No home folder to keep a LaunchAgent in.";
     std::error_code error;
@@ -49,7 +52,9 @@ std::string set_startup(bool enabled) {
             "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
             "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
             "<plist version=\"1.0\">\n<dict>\n"
-            "  <key>Label</key><string>com.bartab.app</string>\n"
+            "  <key>Label</key><string>"
+         << label(entry)
+         << "</string>\n"
             "  <key>ProgramArguments</key><array><string>"
          << escaped(executable_path().string())
          << "</string></array>\n"

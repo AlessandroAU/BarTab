@@ -1046,7 +1046,7 @@ void App::show_menu() {
     if (!menu_)
         menu_ = x_.create(x11::Role::Menu, {0, 0, 1, 1}, "BarTab menu");
     ui::MenuModel model;
-    const auto startup = host::startup_state();
+    const auto startup = host::startup_state(startup_entry());
     model.startup_enabled = startup.enabled;
     model.startup_available = startup.error.empty();
     model.debug_label = mock_ ? "Next mock scenario" : nullptr;
@@ -1108,7 +1108,7 @@ void App::render_menu(ClayWidgets_Input input) {
                 cycle_mock();
             break;
         case Choice::Startup: {
-            const auto error = host::set_startup(!host::startup_state().enabled);
+            const auto error = host::set_startup(!host::startup_state(startup_entry()).enabled, startup_entry());
             if (!error.empty())
                 host::log("Could not change Start at login: " + error);
             break;
