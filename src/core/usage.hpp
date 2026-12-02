@@ -52,6 +52,8 @@ struct AccountUsage {
     std::optional<bool> has_credits;
     std::optional<int> available_resets;
     std::optional<std::vector<ResetCredit>> reset_credits;
+    // Structured read-only provider responses, serialized without RPC envelopes.
+    std::string account_details, usage_details;
 };
 
 // Labels of the windows that reset between two readings of one account: the

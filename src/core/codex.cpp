@@ -21,6 +21,7 @@ AccountUsage parse_codex_limits(std::string_view source) {
     if (!bucket)
         throw std::runtime_error("No Codex allowance available");
     AccountUsage result;
+    result.usage_details = root.dump();
     if (bucket->contains("planType") && (*bucket)["planType"].is_string())
         result.plan = (*bucket)["planType"].get<std::string>();
     if (bucket->contains("credits") && (*bucket)["credits"].is_object()) {

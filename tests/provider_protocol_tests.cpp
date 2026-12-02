@@ -37,13 +37,22 @@ void codex_exchange() {
           "Codex handshake sends notification then request");
     check(Json::parse(handshake.messages[0]).at("method") == "initialized", "Codex initialized notification");
     const auto request = Json::parse(handshake.messages[1]);
-    check(request.at("id") == 2 && request.at("method") == "account/rateLimits/read", "Codex usage request");
+    check(request.at("id") == 3 && request.at("method") == "account/read", "Codex identity request");
+    const auto identity = protocol.receive(R"({"id":3,"result":{"account":{"type":"chatgpt","email":"member@example.com","workspaceName":"Team"},"userId":"user-1"}})");
+    check(identity.messages.size() == 1 && Json::parse(identity.messages[0])["method"] == "account/rateLimits/read",
+          "Identity is followed by limits");
     const auto result = protocol.receive(
         R"({"id":2,"result":{"rateLimits":{"planType":"pro","primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":12345}}}})");
     check(result.messages.empty() && result.usage && result.usage->plan == "pro" &&
               result.usage->windows.size() == 1 && result.usage->windows[0].remaining == 75 &&
               result.usage->windows[0].resets_at == 12345,
           "Codex usage response is parsed");
+    check(Json::parse(result.usage->account_details)["userId"] == "user-1" &&
+              Json::parse(result.usage->usage_details).contains("rateLimits"), "Full account and usage results retained");
+    const auto unsupported = protocol.receive(R"({"id":3,"error":{"code":-32601}})");
+    check(unsupported.messages.size() == 1, "Older CLIs can still report usage");
+    const auto anonymous = protocol.receive(R"({"id":2,"result":{"rateLimits":{"primary":{"usedPercent":0}}}})");
+    check(anonymous.usage->account_details.empty(), "Failed identity must not reuse another account");
     rejected(protocol, R"({"id":1,"error":{"message":"login"}})");
     rejected(protocol, R"({"id":2,"error":{}})");
     rejected(protocol, R"({"id":2})");

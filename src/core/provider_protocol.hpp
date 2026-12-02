@@ -22,5 +22,6 @@ class ProviderProtocol {
 
   private:
     Service service_;
+    mutable std::string account_details_;
 };
 } // namespace usage

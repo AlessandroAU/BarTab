@@ -34,6 +34,7 @@ AccountUsage parse_claude_limits(std::string_view source) {
         throw std::runtime_error("Claude subscription usage unavailable");
     const auto& limits = root.at("rate_limits");
     AccountUsage result;
+    result.usage_details = root.dump();
     if (root.contains("subscription_type") && root["subscription_type"].is_string())
         result.plan = root["subscription_type"].get<std::string>();
     // Session, weekly and model windows are gathered separately so legacy fallbacks keep the display order.

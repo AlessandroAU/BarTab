@@ -11,7 +11,7 @@
 <body>
   <header class="nav"><div class="wrap navbar">
     <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>BarTab</div>
-    <nav class="section-name view-links" aria-label="Dashboard views"><a id="live-link" href="#live">Fleet</a><a id="history-link" href="#history">History</a></nav>
+    <nav class="section-name view-links" aria-label="Dashboard views"><a id="live-link" href="#live">Fleet</a><a id="history-link" href="#history">History</a><a id="reports-link" href="#reports">Reports</a></nav>
     <span class="connection" id="connection" role="status">Connecting</span>
   </div></header>
   <main class="wrap">
@@ -27,7 +27,7 @@
     <section class="ledger" aria-labelledby="table-title">
       <div class="toolbar"><h2 id="table-title">Account usage</h2>
         <div class="filters"><label class="search"><span aria-hidden="true"></span>
-          <input type="search" id="search" aria-label="Find machine or user" placeholder="Find machine or user">
+          <input type="search" id="search" aria-label="Find machine, email or ID" placeholder="Find machine, email or ID">
         </label><select id="status" aria-label="Filter by connection status">
           <option value="">All statuses</option><option value="online">Online</option>
           <option value="connecting">Connecting</option><option value="unreachable">Unreachable</option>
@@ -55,6 +55,18 @@
       </div>
     </section>
     </div>
+    <section id="reports-view" hidden aria-labelledby="reports-heading">
+      <div class="title-row"><h1 id="reports-heading">Fleet report</h1></div>
+      <div class="ledger report-controls">
+        <p>A fresh Codex usage snapshot is generated each time you open Reports, with banked-reset expiries and verification gaps. Accounts are identified automatically from CLI readings.</p>
+        <div class="filters">
+          <label>Time zone <input id="report-zone" aria-label="Report time zone" placeholder="Australia/Brisbane"></label>
+          <button id="report-export" disabled>Download Markdown</button>
+        </div>
+        <p id="report-message" role="status">Matching CLI user IDs and account IDs are grouped automatically. Profiles with missing IDs remain separate.</p>
+      </div>
+      <article id="report-output" class="ledger report-output" aria-live="polite"></article>
+    </section>
     <section id="history-view" hidden aria-labelledby="history-heading">
       <div class="title-row"><h1 id="history-heading">Usage history</h1></div>
       <div class="ledger history-panel">

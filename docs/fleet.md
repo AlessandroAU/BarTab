@@ -27,6 +27,22 @@ The dashboard discovers the database identity and each participating user's high
 
 For custom analytics, query the dashboard SQLite database directly or use `GET /api/history/series` followed by `GET /api/history/trend?series=<id>&days=7`. For daily totals, use `GET /api/history/calendar?series=<id>&month=YYYY-MM`. Omitting the month selects the current month. The database contains the full recorded history. The HTTP trend endpoint returns 24 intervals for the requested 1, 7 or 30 days.
 
+## Fleet reports
+
+Open **Reports** in BarTabDashboard to automatically generate a new fleet API snapshot. Direct links, returning to the tab, clicking the selected Reports tab and changing the IANA time zone (for example `Australia/Brisbane`) all generate a fresh report. It shows weekly usage in reset order, known banked-reset expiry deadlines, expiry priorities (10% or less remaining with a deadline within 24 hours), coverage and verification gaps. **Download Markdown** exports that same snapshot. Live polling does not change an existing report.
+
+Reports use CLI readings only and show email, ChatGPT user ID, account ID, workspace display name and contributing devices. Matching user ID/account ID pairs are grouped across devices; workspace names and emails are display fields, not grouping keys. Profiles missing either ID remain separate. No roster import, external usage readings or seat labels are required.
+
+The report groups email and IDs in one account column. Expand **Devices and readings** to see local profiles and source timestamps. Current or retained usage stays visible beside the percentage. Markdown downloads include all identity and evidence fields as separate columns.
+
+The main fleet table shows email, user ID and account ID alongside the local OS user. Search matches these identifiers and workspace names as well as machines and local users. Missing identity is shown as unknown. It does not imply the user has signed out.
+
+CLI readings require an online machine, an `ok` provider status and a reading no older than twice its polling interval plus 30 seconds. The newest current weekly reading wins; if none is current, the newest retained usage is labeled. Balances require a current CLI reading and are selected once per grouped account, never summed across devices. Known future deadlines are listed independently of weekly resets; incomplete expiry details are flagged.
+
+Coverage includes discovered reporting devices only. Accounts with no reporting device cannot be inventoried by this view. Generation reads BarTab's cache, does not trigger a CLI refresh or remote audit, and cannot redeem resets. The existing ten-minute offline retention limit also applies to reports generated from the live fleet.
+
+Report reconciliation tests can be run with `node tests/dashboard_reports.cjs`.
+
 ## Optional standalone host
 
 Administrators who want a persistent listener or a specific interface can start `BarTabUsageApi` before the widgets. Widgets then publish to that process and honor the same per-user setting. A standalone host keeps serving even when its user list is empty.
@@ -78,3 +94,11 @@ Provider status is `pending` before a first reading, `ok` for a fresh reading, `
 The widget republishes on changes and sends a heartbeat every five seconds while sharing is enabled. A previously successful reading becomes stale after a failed refresh, when polling pauses, after 90 seconds without a publication, or when its age exceeds twice the configured provider interval plus 30 seconds. The API stops returning a user after 24 hours without a publication. Restarting the agent clears its in-memory cache. Active widgets repopulate it on their next publication.
 
 Widgets submit readings through the machine-local `@BarTab.UsageApi.v1` abstract Unix socket on Linux or the `BarTab.Fleet.v1` named pipe on Windows. The host takes the user identity from the OS. On Linux, deployments using a filesystem socket can set `BARTAB_USAGE_API_SOCKET` to the same path in the host and widgets. The older `BARTAB_FLEET_SOCKET` setting is also recognized. The LAN response includes account identifiers, provider allowances and timestamps. Provider credentials, executable paths and raw CLI errors stay on the machine.
+
+## Extended provider details
+
+Each `providers.codex` reading now includes `plan`, `credit_balance`, `unlimited_credits`, optional `has_credits`, and `details`. The `details.account` object is the complete successful Codex `account/read` result, including `userId`, `requiresOpenaiAuth`, and the `account` object (authentication type, email, plan type and workspace name when supplied). `details.usage` is the complete `account/rateLimits/read` result, including all limit buckets, credit information, reset credit details and additional fields supplied by the CLI. Claude publishes its complete existing `get_usage` result under `providers.claude.details.usage`, plus normalized plan/credit fields. No additional Claude identity endpoint is queried.
+
+These are structured results from read-only account/usage endpoints, not auth files, tokens, RPC envelopes, executable paths or raw errors. They travel through both the machine Usage API and `/api/fleet`, so server-side consumers can select fields without a widget update. Provider details share the reading's freshness status and timestamp; absent identity must not be interpreted as a signed-out account. An unsupported `account/read` returns usage without identity.
+
+The existing 16 KiB publication limit still applies. Normalized usage and reset schedules are retained, and optional result objects that do not fit are omitted with `details_omitted: true`. Details are bounded to 12 nesting levels at the API host. Upgrade standalone API hosts and dashboards before widgets: older hosts reject the added provider fields. Sharing identity follows the existing Usage API switch and LAN access rules. Reports automatically group matching CLI user ID/account ID pairs and leave profiles with incomplete identity separate.

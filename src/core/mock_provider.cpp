@@ -44,6 +44,8 @@ std::vector<std::string> codex_answer(const MockProvider& provider, const Json& 
         return {Json{{"id", id}, {"result", {{"userAgent", "codex-mock"}}}}.dump(),
                 // Unsolicited traffic the client must skip over.
                 Json{{"method", "account/updated"}, {"params", Json::object()}}.dump()};
+    if (method == "account/read")
+        return {Json{{"id", request.at("id")}, {"result", {{"account", nullptr}, {"userId", nullptr}}}}.dump()};
     if (method != "account/rateLimits/read")
         return {Json{{"id", id}, {"error", {{"code", -32601}, {"message", "Method not found"}}}}.dump()};
     if (provider.state == MockState::LoginError)

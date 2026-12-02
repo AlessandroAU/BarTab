@@ -7,20 +7,28 @@
 namespace usage {
 namespace {
 using Json = nlohmann::json;
-ProtocolReply codex_response(const Json& message) {
+ProtocolReply codex_response(const Json& message, std::string& account) {
     if (!message.contains("id") || !message["id"].is_number_integer())
         return {};
     const int id = message["id"].get<int>();
-    if (id != 1 && id != 2)
+    if (id != 1 && id != 2 && id != 3)
         return {};
+    if (id == 3) {
+        account = message.contains("result") && message["result"].is_object() && !message.contains("error")
+                      ? message["result"].dump() : "";
+        return {{Json{{"id", 2}, {"method", "account/rateLimits/read"}, {"params", Json::object()}}.dump()}, {}};
+    }
     if (message.contains("error"))
         throw std::runtime_error("Usage unavailable; check your Codex login");
     if (id == 1) {
+        account.clear();
         return {{Json{{"method", "initialized"}, {"params", Json::object()}}.dump(),
-                 Json{{"id", 2}, {"method", "account/rateLimits/read"}, {"params", Json::object()}}.dump()},
+                 Json{{"id", 3}, {"method", "account/read"}, {"params", {{"refreshToken", false}}}}.dump()},
                 {}};
     }
-    return {{}, parse_codex_limits(message.at("result").dump())};
+    auto usage = parse_codex_limits(message.at("result").dump());
+    usage.account_details = account;
+    return {{}, std::move(usage)};
 }
 ProtocolReply claude_response(const Json& message) {
     if (message.value("type", std::string{}) != "control_response")
@@ -59,6 +67,6 @@ std::string ProviderProtocol::initialize() const {
 }
 ProtocolReply ProviderProtocol::receive(std::string_view line) const {
     const auto message = Json::parse(line);
-    return service_ == Service::Claude ? claude_response(message) : codex_response(message);
+    return service_ == Service::Claude ? claude_response(message) : codex_response(message, account_details_);
 }
 } // namespace usage

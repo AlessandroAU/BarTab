@@ -222,6 +222,14 @@ function accountRow(row) {
     const status = node("td", "status-cell"); status.append(stateLabel(m.status));
     const account = node("td", u ? "account" : "missing-account", u ? row.account : emptyAccount);
     account.title = u ? [u.username, u.user_id].filter(Boolean).join(" · ") : emptyAccount;
+    if (u) {
+        const id = FleetReport.identity(u);
+        for (const target of [account, mobileIdentity]) {
+            target.append(node("span", "provider-identity", "Email: " + (id.email || "Unknown")),
+                node("span", "provider-identity", "User ID: " + (id.userId || "Unknown")),
+                node("span", "provider-identity", "Account ID: " + (id.accountId || "Unknown")));
+        }
+    }
     const seen = node("td", "seen", age(row.seen)); seen.title = when(row.seen);
     const credits = node("td", "earned");
     credits.append(creditSummary(row));
@@ -232,7 +240,10 @@ function accountRow(row) {
 function sortValue(row) {
     if (sort === "machine") return row.name;
     if (sort === "status") return row.machine.status;
-    if (sort === "account") return row.user ? row.account : null;
+    if (sort === "account") {
+        const id = FleetReport.identity(row.user);
+        return row.user ? id.email || id.userId || row.account : null;
+    }
     if (sort === "expiry") return row.schedule.next;
     if (sort === "seen") return row.seen || null;
     const windows = row.user?.providers[sort].windows;
@@ -269,7 +280,9 @@ function render() {
                 if (providerState(m, p) === "stale") ++stale;
             }
             if (filter && filter !== m.status) continue;
-            if (!hostMatch && ![user?.username || "", user?.user_id || ""].some(matches)) continue;
+            const identity = FleetReport.identity(user);
+            if (!hostMatch && ![user?.username || "", user?.user_id || "", identity.email || "",
+                identity.userId || "", identity.accountId || "", identity.workspace || ""].some(matches)) continue;
             const row = {machine: m, user, name, now, schedule: creditSchedule(user?.codex_resets, now), account: user?.username || user?.user_id || "",
                 seen: user ? user.last_seen_at : m.last_seen_at, id: identifier(m, user)};
             row.value = sortValue(row);
@@ -471,9 +484,12 @@ async function loadHistory() {
 }
 function selectView() {
     const history = location.hash === "#history";
-    byId("live-view").hidden = history;
+    const reports = location.hash === "#reports";
+    byId("live-view").hidden = history || reports;
     byId("history-view").hidden = !history;
-    byId("live-link").setAttribute("aria-current", history ? "false" : "page");
+    byId("reports-view").hidden = !reports;
+    byId("reports-link").setAttribute("aria-current", reports ? "page" : "false");
+    byId("live-link").setAttribute("aria-current", history || reports ? "false" : "page");
     byId("history-link").setAttribute("aria-current", history ? "page" : "false");
     clearTimeout(historyTimer);
     ++historyRequest;

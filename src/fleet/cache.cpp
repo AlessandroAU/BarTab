@@ -23,6 +23,15 @@ bool integer(const Json& obj, const char* key, std::int64_t low,
     const auto value = it->get<std::int64_t>();
     return value >= low && value <= high;
 }
+bool bounded_details(const Json& value, int depth = 0) {
+    if (depth > 12)
+        return false;
+    if (value.is_structured())
+        for (const auto& child : value)
+            if (!bounded_details(child, depth + 1))
+                return false;
+    return true;
+}
 } // namespace
 bool valid_resets(const Json& summary) {
     if (!fields(summary, {"available_count", "credits"}) || summary.empty() ||
@@ -47,8 +56,18 @@ bool valid_resets(const Json& summary) {
     return true;
 }
 bool valid_provider(const nlohmann::json& p) {
-    if (!fields(p, {"status", "interval_seconds", "windows", "last_success_at"}) ||
+    if (!fields(p, {"status", "interval_seconds", "windows", "last_success_at", "plan", "credit_balance",
+                    "unlimited_credits", "has_credits", "details", "details_omitted"}) ||
         !integer(p, "interval_seconds", 1, 3600) || !p.contains("status"))
+        return false;
+    for (const auto* key : {"plan", "credit_balance"})
+        if (p.contains(key) && (!p[key].is_string() || p[key].get_ref<const std::string&>().size() > 4096))
+            return false;
+    for (const auto* key : {"unlimited_credits", "has_credits", "details_omitted"})
+        if (p.contains(key) && !p[key].is_boolean())
+            return false;
+    if (p.contains("details") && (!p["details"].is_object() || !bounded_details(p["details"]) ||
+                                  p["details"].dump().size() > max_snapshot))
         return false;
     const auto& status = p.at("status");
     if (status != "ok" && status != "stale")

@@ -62,7 +62,7 @@ std::string fetch(const Endpoint& endpoint, Json& data, std::string& server_id) 
     if (response->status != 200)
         return "HTTP " + std::to_string(response->status);
     // Only validated fields are kept: the snapshot is later copied and serialized
-    // recursively, so arbitrary nesting from a LAN host must not survive.
+    // recursively, so provider details must pass the bounded nesting validation.
     auto json = usage_response(Json::parse(response->body, nullptr, false));
     if (json.is_null())
         return "Invalid usage response";

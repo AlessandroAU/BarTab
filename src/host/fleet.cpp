@@ -47,6 +47,30 @@ std::string usage_snapshot(const Usage& usage, int codex_interval, int claude_in
     const auto& codex = usage.codex;
     if (!record_history)
         providers["record_history"] = false;
+    // Keep the normalized allowances and reset schedule even if optional details exceed IPC capacity.
+    for (const auto& [key, account] : {std::pair{"codex", &usage.codex}, std::pair{"claude", &usage.claude}}) {
+        auto& p = providers[key];
+        if (!p.contains("last_success_at"))
+            continue;
+        p["plan"] = account->plan;
+        p["credit_balance"] = account->credit_balance;
+        p["unlimited_credits"] = account->unlimited_credits;
+        if (account->has_credits)
+            p["has_credits"] = *account->has_credits;
+        for (const auto& [field, value] : {std::pair{"account", &account->account_details},
+                                          std::pair{"usage", &account->usage_details}}) {
+            if (value->empty())
+                continue;
+            auto details = Json::parse(*value, nullptr, false);
+            if (!details.is_object())
+                continue;
+            p["details"][field] = std::move(details);
+            if (providers.dump(-1, ' ', false, Json::error_handler_t::replace).size() + 1 > fleet::max_snapshot - 1024) {
+                p["details"].erase(field);
+                p["details_omitted"] = true;
+            }
+        }
+    }
     if (usage.codex_enabled && codex.installed && codex.updated && !codex.windows.empty() &&
         (codex.available_resets || codex.reset_credits)) {
         auto& summary = providers["codex_resets"] = Json::object();

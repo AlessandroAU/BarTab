@@ -28,12 +28,20 @@ void cache_tests() {
     usage.codex.updated = std::time(nullptr);
     usage.codex.windows = {{"Weekly", 42, 1800000000}};
     usage.codex.available_resets = 3;
+    usage.codex.account_details = R"({"userId":"user-1","account":{"type":"chatgpt","email":"member@example.com","workspaceName":"Team"}})";
+    usage.codex.usage_details = R"({"rateLimits":{"planType":"pro"},"futureUsageField":42})";
     usage.codex.reset_credits =
         std::vector<ResetCredit>{{"available", "codexRateLimits", "Grant", "", 1700000000, 1800000000},
                                  {"available", "unknown", "", "", {}, 0}};
     auto snapshot = host::usage_snapshot(usage, 60, 60, false);
     check(cache.publish("test", "", snapshot, Clock::now()), "earned resets accepted");
     auto row = cache.read("test");
+    check(row["providers"]["codex"]["details"]["account"]["userId"] == "user-1" &&
+              row["providers"]["codex"]["details"]["usage"]["futureUsageField"] == 42,
+          "Account identity and extensible usage details survive IPC");
+    auto dashboard = usage::dashboard::usage_response(cache.read());
+    check(dashboard["users"][0]["providers"]["codex"]["details"] == row["providers"]["codex"]["details"],
+          "Dashboard preserves provider details");
     check(row["codex_resets"]["available_count"] == 3 &&
               row["codex_resets"]["credits"][0]["expires_at"] == 1800000000 &&
               row["codex_resets"]["credits"][1]["expires_at"].is_null() && row["providers"].size() == 2,
@@ -42,6 +50,16 @@ void cache_tests() {
     usage.codex.reset_credits->front().description.assign(max_snapshot, 'x');
     check(host::usage_snapshot(usage, 60, 60, false).size() < max_snapshot,
           "long credit description preserves usage");
+    usage.codex.usage_details = nlohmann::json{{"large", std::string(max_snapshot, 'x')}}.dump();
+    const auto bounded = host::usage_snapshot(usage, 60, 60, false);
+    check(bounded.size() < max_snapshot && cache.publish("test", "", bounded, Clock::now()),
+          "Oversized extended responses preserve a valid publication");
+    check(cache.read("test")["providers"]["codex"]["details_omitted"] == true,
+          "Omitted extended response is explicit");
+    usage.codex_enabled = false;
+    check(!nlohmann::json::parse(host::usage_snapshot(usage, 60, 60, false))["codex"].contains("details"),
+          "Disabled providers do not publish identity");
+    usage.codex_enabled = true;
     cache.publish("test", "", withdraw_message, Clock::now());
     auto accepted = Clock::now();
     const std::time_t now = 1800000000;

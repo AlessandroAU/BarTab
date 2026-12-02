@@ -6,7 +6,8 @@
 
 namespace usage::dashboard {
 // An agent's /v1/usage response rebuilt from its validated fields alone, or null
-// when it is invalid. Unknown fields, at any depth, are dropped.
+// when it is invalid. Extended provider details are preserved after bounded
+// validation; unrelated envelope fields are dropped.
 nlohmann::json usage_response(const nlohmann::json& value);
 class Fleet {
   public:
