@@ -62,6 +62,9 @@ struct AccountUsage {
 // either side of an error, never counts.
 std::vector<std::string> reset_windows(const AccountUsage& before, const AccountUsage& after,
                                        std::int64_t now);
+// Whether a new reading replaces the one shown. The Claude CLI can answer from
+// a cache older than what is already on screen; that answer is not news.
+bool supersedes(const AccountUsage& shown, const AccountUsage& reading);
 
 class Usage {
   public:

@@ -68,6 +68,8 @@ class UsageReader {
     int interval_seconds_{60};
     PowerMode power_{PowerMode::Normal};
     AccountUsage latest_;
+    // The time of the last older reading passed over, so each is logged once.
+    std::time_t ignored_{};
     std::thread worker_;
 };
 

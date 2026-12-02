@@ -114,7 +114,18 @@ void UsageReader::run() {
         try {
             auto result = mock_ ? read_mocked() : read_installed();
             std::lock_guard<std::mutex> lock(mutex_);
-            latest_ = std::move(result);
+            if (supersedes(latest_, result)) {
+                latest_ = std::move(result);
+            } else {
+                // An older cached answer: keep the newer reading, which shows
+                // its own age, and log each cached snapshot once.
+                if (result.updated != ignored_)
+                    log(std::string(service_ == Service::Claude ? "Claude" : "Codex") +
+                        " answered with a reading fetched " + std::to_string(latest_.updated - result.updated) +
+                        " s before the one shown, from its cache; keeping the newer one.");
+                ignored_ = result.updated;
+                latest_.error.clear();
+            }
             changed_ = true;
         } catch (const std::exception& error) {
             std::lock_guard<std::mutex> lock(mutex_);

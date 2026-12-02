@@ -52,6 +52,9 @@ void Usage::set_session(int value) {
 void Usage::set_weekly(int value) {
     weekly_ = std::clamp(value, 0, 100);
 }
+bool supersedes(const AccountUsage& shown, const AccountUsage& reading) {
+    return shown.windows.empty() || reading.updated >= shown.updated;
+}
 std::vector<std::string> reset_windows(const AccountUsage& before, const AccountUsage& after,
                                        std::int64_t now) {
     // Refreshes nudge reset times by seconds; a real rollover moves them by hours.

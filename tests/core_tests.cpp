@@ -152,6 +152,19 @@ void reset_tests() {
     after.windows[0].remaining = 10;
     after.windows[0].resets_at = now + 5 * 3600;
     require(reset_windows(before, after, now + 600).empty(), "A shrinking allowance is no reset");
+
+    // The Claude CLI can answer from a cache older than the reading shown.
+    AccountUsage shown;
+    shown.updated = now;
+    shown.windows = {{"5 hour", 11, now + 600}};
+    auto cached = shown;
+    cached.updated = now - 43 * 60;
+    cached.windows[0].remaining = 66;
+    require(!supersedes(shown, cached), "An older reading never replaces a newer one");
+    auto fresh = cached;
+    fresh.updated = now + 60;
+    require(supersedes(shown, fresh) && supersedes(shown, shown), "A newer or equally new reading replaces it");
+    require(supersedes(AccountUsage{}, cached), "Any reading replaces having none");
 }
 } // namespace
 int main() {

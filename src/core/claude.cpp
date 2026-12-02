@@ -88,7 +88,15 @@ AccountUsage parse_claude_limits(std::string_view source) {
         result.windows.insert(result.windows.end(), group->begin(), group->end());
     if (result.windows.empty())
         throw std::runtime_error("No Claude allowance windows available");
-    result.updated = std::time(nullptr);
+    // The CLI can answer from its own cache, minutes or hours old, as though it
+    // were current (and without the normalized list). The breakdown's as_of is
+    // when the numbers were fetched, so the reading carries that time instead.
+    const std::int64_t now = std::time(nullptr);
+    std::int64_t fetched = 0;
+    if (limits.contains("seven_day_breakdown") && limits["seven_day_breakdown"].is_object() &&
+        limits["seven_day_breakdown"].contains("as_of"))
+        fetched = timestamp(limits["seven_day_breakdown"]["as_of"]);
+    result.updated = static_cast<std::time_t>(fetched > 0 && fetched < now ? fetched : now);
     return result;
 }
 } // namespace usage

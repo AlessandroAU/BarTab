@@ -1,4 +1,5 @@
 #include "core/claude.hpp"
+#include <ctime>
 #include <iostream>
 #include <stdexcept>
 void check(bool value) {
@@ -28,6 +29,19 @@ int main() {
             R"({"rate_limits_available":true,"rate_limits":{"limits":[{"kind":"session","percent":null,"resets_at":null},{"kind":"weekly_all","percent":10}],"five_hour":null}})");
         check(result.windows.size() == 2 && result.windows[0].label == "5 hour" &&
               result.windows[0].remaining == 100 && result.windows[0].resets_at == 0);
+        // A reply from the CLI's cache carries when it was fetched; the reading
+        // takes that time, so it shows its real age and never passes for news.
+        // A fresh reply is about now, and a time ahead of the clock means now.
+        const auto now = std::time(nullptr);
+        result = usage::parse_claude_limits(
+            R"({"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":34},"seven_day_breakdown":{"as_of":"2026-12-02T05:58:01.960717+00:00"}}})");
+        check(result.updated == 1796191081);
+        result = usage::parse_claude_limits(
+            R"({"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":34}}})");
+        check(result.updated >= now && result.updated <= std::time(nullptr));
+        result = usage::parse_claude_limits(
+            R"({"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":34},"seven_day_breakdown":{"as_of":"2999-01-01T00:00:00Z"}}})");
+        check(result.updated >= now && result.updated <= std::time(nullptr));
         for (const char* invalid :
              {"{}", R"({"rate_limits_available":false})",
               R"({"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":"wrong"}}})"}) {
