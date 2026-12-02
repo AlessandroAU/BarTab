@@ -2014,26 +2014,43 @@ void View::context_menu(Frame& result) {
             result.close = true;
         } else {
             using Choice = Frame::MenuChoice;
-            if (ClayWidgets_MenuItem(widgets, id("MenuSettings"), CLAY_STRING("Settings")))
-                result.menu = Choice::Settings;
-            if (menu_.debug_label &&
-                ClayWidgets_MenuItem(widgets, id("MenuDebug"), string(menu_.debug_label)))
-                result.menu = Choice::Debug;
-            ClayWidgets_MenuSeparator(widgets);
-            bool startup = menu_.startup_enabled;
-            const bool disabled = !menu_.startup_available && ClayWidgets_BeginDisabled(widgets);
-            if (ClayWidgets_MenuCheckItem(widgets, id("MenuStartup"), string(menu_.startup_label), &startup))
-                result.menu = Choice::Startup;
-            if (disabled)
-                ClayWidgets_EndDisabled(widgets);
-            ClayWidgets_MenuSeparator(widgets);
-            if (menu_.update_label) {
-                if (ClayWidgets_MenuItem(widgets, id("MenuUpdate"), string(menu_.update_label)))
-                    result.menu = Choice::Update;
+            if (menu_.confirm_uninstall) {
+                // The question, as an inert entry.
+                const bool question = ClayWidgets_BeginDisabled(widgets);
+                ClayWidgets_MenuItem(widgets, id("MenuUninstallQuestion"),
+                                     CLAY_STRING("Remove BarTab? Settings are kept."));
+                if (question)
+                    ClayWidgets_EndDisabled(widgets);
                 ClayWidgets_MenuSeparator(widgets);
+                if (ClayWidgets_MenuItem(widgets, id("MenuConfirmUninstall"), CLAY_STRING("Uninstall")))
+                    result.menu = Choice::ConfirmUninstall;
+                if (ClayWidgets_MenuItem(widgets, id("MenuCancel"), CLAY_STRING("Cancel")))
+                    result.close = true;
+            } else {
+                if (ClayWidgets_MenuItem(widgets, id("MenuSettings"), CLAY_STRING("Settings")))
+                    result.menu = Choice::Settings;
+                if (menu_.debug_label &&
+                    ClayWidgets_MenuItem(widgets, id("MenuDebug"), string(menu_.debug_label)))
+                    result.menu = Choice::Debug;
+                ClayWidgets_MenuSeparator(widgets);
+                bool startup = menu_.startup_enabled;
+                const bool disabled = !menu_.startup_available && ClayWidgets_BeginDisabled(widgets);
+                if (ClayWidgets_MenuCheckItem(widgets, id("MenuStartup"), string(menu_.startup_label), &startup))
+                    result.menu = Choice::Startup;
+                if (disabled)
+                    ClayWidgets_EndDisabled(widgets);
+                ClayWidgets_MenuSeparator(widgets);
+                if (menu_.update_label) {
+                    if (ClayWidgets_MenuItem(widgets, id("MenuUpdate"), string(menu_.update_label)))
+                        result.menu = Choice::Update;
+                    ClayWidgets_MenuSeparator(widgets);
+                }
+                if (menu_.uninstall_available &&
+                    ClayWidgets_MenuItem(widgets, id("MenuUninstall"), CLAY_STRING("Uninstall BarTab...")))
+                    result.menu = Choice::Uninstall;
+                if (ClayWidgets_MenuItem(widgets, id("MenuQuit"), CLAY_STRING("Quit")))
+                    result.menu = Choice::Quit;
             }
-            if (ClayWidgets_MenuItem(widgets, id("MenuQuit"), CLAY_STRING("Quit")))
-                result.menu = Choice::Quit;
             ClayWidgets_EndContextMenu(widgets, menu);
         }
     }

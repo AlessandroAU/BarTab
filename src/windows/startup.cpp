@@ -140,6 +140,13 @@ std::string set_startup(bool enabled, StartupEntry entry) {
     // nothing behind.
     if (status == ERROR_SUCCESS)
         status = remove_value(approved_key, name);
+    // An entry still under the old name would start an old copy as well; the
+    // install script relies on this to leave only the copy it installed.
+    if (status == ERROR_SUCCESS && entry == StartupEntry::App) {
+        status = remove_value(key, previous_name);
+        if (status == ERROR_SUCCESS)
+            status = remove_value(approved_key, previous_name);
+    }
     return status == ERROR_SUCCESS ? std::string{} : describe(status);
 }
 } // namespace usage::host

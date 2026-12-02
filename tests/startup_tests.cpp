@@ -117,6 +117,17 @@ int main() {
               has_approved(L"BarTab") && command(L"BarTab") == L"\"C:\\Tools\\UsageTracker\\BarTab.exe\"",
           "old entry migrates");
     check(set_startup(false).empty() && !has_approved(L"BarTab"), "cleanup after migration");
+    // Switching on or off removes an entry left under the old name, so it
+    // cannot start an old copy too; the debug entry leaves it alone.
+    const std::wstring old_copy = L"\"C:\\Old\\UsageTracker.exe\"";
+    check(set_command(L"UsageTracker", old_copy) && set_startup(true, StartupEntry::Debug).empty() &&
+              command(L"UsageTracker") == old_copy && set_startup(false, StartupEntry::Debug).empty(),
+          "the debug entry leaves the old entry alone");
+    check(set_startup(true).empty() && command(L"UsageTracker").empty() && command(L"BarTab") == here,
+          "switching on removes the old entry");
+    check(set_command(L"UsageTracker", old_copy) && set_approved(L"UsageTracker", 3) && set_startup(false).empty() &&
+              command(L"UsageTracker").empty() && !has_approved(L"UsageTracker") && command(L"BarTab").empty(),
+          "switching off removes the old entry too");
     // The debug build never adopts the old entry.
     check(set_command(L"UsageTracker", here) && !startup_state(StartupEntry::Debug).enabled &&
               !command(L"UsageTracker").empty(),
@@ -207,6 +218,21 @@ int main() {
               read().find("Exec=\"/opt/UsageTracker/BarTab\"") != std::string::npos,
           "old entry migrates");
     check(set_startup(false).empty(), "cleanup after migration");
+    // Switching on or off removes an entry left under the old name, so it
+    // cannot start an old copy too; the debug entry leaves it alone.
+    const std::string old_entry = "[Desktop Entry]\nExec=\"/opt/UsageTracker/UsageTracker\"\n";
+    write(previous, old_entry);
+    check(set_startup(true, StartupEntry::Debug).empty() && std::filesystem::exists(previous) &&
+              set_startup(false, StartupEntry::Debug).empty(),
+          "the debug entry leaves the old entry alone");
+    // Written after the app's entry exists, so reading the state does not adopt it.
+    check(set_startup(true).empty(), "switch on");
+    write(previous, old_entry);
+    check(set_startup(true).empty() && !std::filesystem::exists(previous) && startup_state().enabled,
+          "switching on removes the old entry");
+    write(previous, old_entry);
+    check(set_startup(false).empty() && !std::filesystem::exists(previous) && !std::filesystem::exists(entry),
+          "switching off removes the old entry too");
 #endif
     std::error_code ignored;
     std::filesystem::remove_all(sandbox, ignored);

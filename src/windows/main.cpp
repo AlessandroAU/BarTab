@@ -1,3 +1,4 @@
+#include "host/startup.hpp"
 #include "windows/app.hpp"
 #include "windows/platform.hpp"
 #include <exception>
@@ -5,13 +6,27 @@
 #include "windows/mock_panel.hpp"
 // The debug build runs beside an installed copy, so it takes its own mutex.
 constexpr wchar_t instance_mutex[] = L"Local\\BarTab.Debug";
+constexpr auto startup_entry = usage::host::StartupEntry::Debug;
 #else
 constexpr wchar_t instance_mutex[] = L"Local\\BarTab.Prototype";
+constexpr auto startup_entry = usage::host::StartupEntry::App;
 #endif
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     int argument_count{};
     auto arguments = CommandLineToArgvW(GetCommandLineW(), &argument_count);
+    // From the install scripts: register or remove this executable's login
+    // entry and exit, leaving any running copy alone. 0 on success.
+    for (int i = 1; i < argument_count; ++i) {
+        const std::wstring argument = arguments[i];
+        if (argument != L"--start-at-login" && argument != L"--no-start-at-login")
+            continue;
+        LocalFree(arguments);
+        const auto error = usage::host::set_startup(argument == L"--start-at-login", startup_entry);
+        if (!error.empty())
+            usage::host::log("Could not change Start at login from the command line: " + error);
+        return error.empty() ? 0 : 1;
+    }
     bool updated = false;
     for (int i = 1; i < argument_count; ++i)
         if (std::wstring(arguments[i]) == L"--updated")

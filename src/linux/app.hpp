@@ -182,7 +182,11 @@ class App {
     void apply_update();
 
     // The context menu, opened at the pointer by a right click on the widget.
-    void show_menu();
+    // `confirm_uninstall` opens it as the uninstall confirmation instead.
+    void show_menu(bool confirm_uninstall = false);
+    // Hands over to the install script's copy beside the executable, which
+    // stops this process and removes the install folder. True when it started.
+    bool start_uninstall();
     void close_menu();
     void menu_event(const x11::Event& event);
     void render_menu(ClayWidgets_Input input);

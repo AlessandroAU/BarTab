@@ -27,6 +27,11 @@ jobs:
         shell: cmd
         run: build.bat Release
 
+      # Windows PowerShell 5.1, which `irm | iex` runs in on a stock install.
+      - name: Test the installer
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\install_test.ps1
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: BarTabUsageApi-Windows-x64
@@ -101,11 +106,14 @@ jobs:
         run: |
           package=BarTab-linux-x64
           mkdir "$package"
-          cp -r bin/BarTab bin/BarTabDashboard bin/licenses "$package"
+          cp -r bin/BarTab bin/BarTabDashboard bin/licenses assets/bartab.png "$package"
           tar -czf "$package.tar.gz" "$package"
           # The bare executable is what the app's self-update downloads; it
           # restores the executable bit itself.
           cp bin/BarTab "$package.bin"
+
+      - name: Test the installer
+        run: sh tests/install_test.sh
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -115,9 +123,16 @@ jobs:
             BarTab-linux-x64.bin
           if-no-files-found: error
 
+  scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Check the install scripts
+        run: shellcheck install.sh tests/install_test.sh
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, linux]
+    needs: [windows, linux, scripts]
     runs-on: ubuntu-24.04
     # Configure required reviewers and v* tag restrictions in GitHub Settings.
     # Store BARTAB_SIGNING_KEY only in this environment, not repository secrets.
@@ -182,3 +197,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes
           BarTab-windows-x64.zip BarTab-linux-x64.tar.gz
           BarTab-windows-x64.exe BarTab-windows-x64.exe.sig BarTab-linux-x64 BarTab-linux-x64.sig
+          ../install.ps1 ../install.sh

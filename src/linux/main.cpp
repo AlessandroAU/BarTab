@@ -1,4 +1,5 @@
 #include "host/platform.hpp"
+#include "host/startup.hpp"
 #include "linux/app.hpp"
 #include <cstdlib>
 #include <exception>
@@ -27,6 +28,22 @@ bool claim_instance(const std::string& name) {
 } // namespace
 
 int main(int argc, char** argv) {
+#ifdef BARTAB_MOCK
+    constexpr auto startup_entry = usage::host::StartupEntry::Debug;
+#else
+    constexpr auto startup_entry = usage::host::StartupEntry::App;
+#endif
+    // From the install scripts: register or remove this executable's login
+    // entry and exit, leaving any running copy alone. 0 on success.
+    for (int i = 1; i < argc; ++i) {
+        const std::string argument = argv[i];
+        if (argument != "--start-at-login" && argument != "--no-start-at-login")
+            continue;
+        const auto error = usage::host::set_startup(argument == "--start-at-login", startup_entry);
+        if (!error.empty())
+            std::cerr << "BarTab: " << error << '\n';
+        return error.empty() ? 0 : 1;
+    }
     bool smoke = false, reset = false, updated = false;
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];

@@ -180,6 +180,10 @@ std::string set_startup(bool enabled, StartupEntry kind) {
     if (path.empty())
         return "No home folder to keep an autostart entry in.";
     std::error_code error;
+    // An entry still under the old name would start an old copy as well; the
+    // install script relies on this to leave only the copy it installed.
+    if (kind == StartupEntry::App)
+        std::filesystem::remove(path.parent_path() / "UsageTracker.desktop", error);
     if (!enabled) {
         std::filesystem::remove(path, error);
         return error ? "Could not remove " + path.string() + ": " + error.message() : std::string{};

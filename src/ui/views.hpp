@@ -43,7 +43,18 @@ struct Frame {
     bool check_updates{};
     bool install_update{};
     // The context menu item chosen this frame; `close` means it was dismissed.
-    enum class MenuChoice { None, Settings, Debug, Startup, Update, Quit } menu{MenuChoice::None};
+    // Uninstall asks the host to confirm; ConfirmUninstall is the menu's own
+    // confirmation, for hosts without a native dialog.
+    enum class MenuChoice {
+        None,
+        Settings,
+        Debug,
+        Startup,
+        Update,
+        Uninstall,
+        ConfirmUninstall,
+        Quit
+    } menu{MenuChoice::None};
 };
 // What the context menu offers. Hosts without a native menu (Linux) show the
 // Menu surface in a popup window at the pointer, sized to menu_bounds().
@@ -57,6 +68,11 @@ struct MenuModel {
     const char* debug_label{};
     // "Update to 1.2.3" while a newer release is available; null hides it.
     const char* update_label{};
+    // Offers "Uninstall BarTab..." when the install script's copy sits beside
+    // the executable, so a build or unzipped copy never offers it.
+    bool uninstall_available{};
+    // The menu becomes the confirmation instead: a question, Uninstall and Cancel.
+    bool confirm_uninstall{};
 };
 // What the host around the views can do, so settings offer only what works there.
 struct HostFeatures {

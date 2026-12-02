@@ -1,0 +1,2 @@
+# Shell scripts run on Linux, including from a Windows checkout through WSL.
+*.sh text eol=lf

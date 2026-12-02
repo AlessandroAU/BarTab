@@ -6,6 +6,38 @@ I kept running out of Codex and Claude allowance at the worst possible moment, s
 
 There's no setup to speak of. If the Codex or Claude CLI is installed and you're signed in, BarTab asks it for your usage and that's it. You don't need API keys or to connect any accounts.
 
+## Install
+
+One line installs the latest release for your user (no admin rights), starts it, and sets it to start when you log in. After that it keeps itself up to date.
+
+Windows, in PowerShell:
+
+```powershell
+irm https://github.com/AlessandroAU/BarTab/releases/latest/download/install.ps1 | iex
+```
+
+Linux (x86-64):
+
+```sh
+curl -fsSL https://github.com/AlessandroAU/BarTab/releases/latest/download/install.sh | bash
+```
+
+It goes in `%LOCALAPPDATA%\Programs\BarTab` with a Start menu shortcut, or `~/.local/share/BarTab` with a `bartab` command in `~/.local/bin` and an applications-menu entry. To skip start at login, add `-NoStartAtLogin` on Windows or `--no-start-at-login` on Linux; you can change it later from the right-click menu either way. Passing options looks like this:
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/AlessandroAU/BarTab/releases/latest/download/install.ps1))) -NoStartAtLogin
+```
+
+```sh
+curl -fsSL https://github.com/AlessandroAU/BarTab/releases/latest/download/install.sh | bash -s -- --no-start-at-login
+```
+
+Both also take a version (`-Version 0.4.0`, `--version 0.4.0`) and an install folder (`-InstallDir`, `--dir`). If you'd rather read the script before running it, download it from the [latest release](https://github.com/AlessandroAU/BarTab/releases/latest) and run it from disk.
+
+If you were running a copy you unzipped yourself (or one from back when BarTab was called UsageTracker), the installer stops it and takes over its start-at-login entry, so only the new install runs. It leaves that copy's files where they are and tells you the folder, so you can delete it.
+
+To uninstall, right-click the widget and choose **Uninstall BarTab...**. On Windows you can also use **Settings → Apps → Installed apps**, or run the installer with `-Uninstall`; on Linux, `~/.local/share/BarTab/install.sh --uninstall`. Your settings are kept, in case you come back; delete `%LOCALAPPDATA%\BarTab` or `~/.config/BarTab` to remove them too.
+
 ## What it does
 
 Each provider gets one row in a gap on the taskbar: a bar, the percentage you have left, and when it resets. For Codex that's whichever window is lowest. For Claude it's the overall weekly allowance and the Fable one, side by side.
@@ -46,7 +78,7 @@ A few other things worth knowing:
 
 You'll need the [Codex](https://github.com/openai/codex) CLI, the [Claude Code](https://docs.anthropic.com/en/docs/claude-code) CLI, or both, installed and signed in. BarTab looks for them on your PATH, in npm, Scoop, WinGet and Cargo installs, and inside the VS Code, Cursor and Windsurf extensions, so it'll most likely find them without help.
 
-### Windows 11
+### Build from source on Windows 11
 
 You'll need Visual Studio 2022 (with the "Desktop development with C++" workload) and CMake 3.22 or newer.
 
@@ -61,7 +93,7 @@ You end up with one self-contained `bin\BarTab.exe`.
 
 Drag the widget along the taskbar to move it. It settles into the nearest free space between taskbar buttons. To resize it, drag its left or right edge; the pointer changes when you're over an edge, and the opposite edge stays put. The new position and width are saved when you release the mouse. With Settings open, moving and resizing are part of the preview and follow Save or Cancel.
 
-### Linux
+### Build from source on Linux
 
 It runs on X11, and on Wayland desktops (GNOME, KDE and so on) through XWayland. On Debian or Ubuntu:
 

@@ -5,15 +5,27 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
 #include <fstream>
 #include <iostream>
 #include <poll.h>
+#include <spawn.h>
 #include <string>
 #include <tuple>
 #include <unistd.h>
 
+extern char** environ;
+
 namespace usage::linux_host {
 namespace {
+// The copy of install.sh the install script keeps beside the executable;
+// empty for a build or an unpacked copy, which have nothing to uninstall.
+std::filesystem::path uninstaller() {
+    const auto path = host::executable_directory() / "install.sh";
+    std::error_code error;
+    return std::filesystem::is_regular_file(path, error) ? path : std::filesystem::path{};
+}
 // Room beside the widget's layout for its backdrop, and the backdrop's corners,
 // in DIPs. Its height is the preference exactly, so it can match a panel.
 constexpr float widget_pad_x = 6.f, widget_radius = 8.f;
@@ -1041,7 +1053,7 @@ void App::details_event(const x11::Event& event) {
 
 // ---- Context menu ----
 
-void App::show_menu() {
+void App::show_menu(bool confirm_uninstall) {
     hide_hover(true);
     if (!menu_)
         menu_ = x_.create(x11::Role::Menu, {0, 0, 1, 1}, "BarTab menu");
@@ -1054,6 +1066,8 @@ void App::show_menu() {
     update_label_ = "Update to version " + update_status_.latest;
     if (update_status_.state == State::Available || update_status_.state == State::Ready)
         model.update_label = update_label_.c_str();
+    model.uninstall_available = !mock_ && !uninstaller().empty();
+    model.confirm_uninstall = confirm_uninstall;
     menu_view_.open_menu(model);
     // Lay the menu out once in a roomy view to learn its size, then fit the window to it.
     menu_pointer_ = {};
@@ -1077,6 +1091,32 @@ void App::show_menu() {
     render_menu(menu_pointer_);
     if (!x_.grab(menu_))
         host::log("Could not grab input for the context menu; it closes on its next click or Escape.");
+}
+
+bool App::start_uninstall() {
+    const auto script = uninstaller();
+    if (script.empty())
+        return false;
+    std::string program = "/bin/sh", path = script.string(), uninstall = "--uninstall", dir = "--dir",
+                directory = script.parent_path().string();
+    char* argv[] = {program.data(), path.data(), uninstall.data(), dir.data(), directory.data(), nullptr};
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    // Its own session, so it outlives this process, which it stops.
+    posix_spawnattr_t attributes;
+    posix_spawnattr_init(&attributes);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID);
+    pid_t process{};
+    const int status = posix_spawn(&process, program.c_str(), &actions, &attributes, argv, environ);
+    posix_spawn_file_actions_destroy(&actions);
+    posix_spawnattr_destroy(&attributes);
+    if (status != 0) {
+        host::log("Could not start the uninstaller " + path + ": " + std::strerror(status));
+        return false;
+    }
+    host::log("Uninstalling: handed over to " + path);
+    return true;
 }
 
 void App::close_menu() {
@@ -1115,6 +1155,14 @@ void App::render_menu(ClayWidgets_Input input) {
         }
         case Choice::Update:
             install_update();
+            break;
+        // No native dialog to confirm with: the menu reopens as the question.
+        case Choice::Uninstall:
+            show_menu(true);
+            break;
+        case Choice::ConfirmUninstall:
+            if (start_uninstall())
+                running_ = false;
             break;
         case Choice::Quit:
             host::log("Quit from the context menu.");

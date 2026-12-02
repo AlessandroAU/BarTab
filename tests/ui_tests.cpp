@@ -175,6 +175,28 @@ void context_menu_tests() {
     check(click("MenuStartup").first == Choice::Startup, "The startup entry asks the host to toggle it");
     open(model);
     check(click("MenuQuit").first == Choice::Quit, "Quit asks the host to quit");
+    check(menu.bounds("MenuUninstall").width == 0, "A copy the install script did not install offers no uninstall");
+
+    auto installed = model;
+    installed.uninstall_available = true;
+    frame = open(installed);
+    check(contains(frame.commands, "Uninstall BarTab...") &&
+              menu.bounds("MenuStartup").y < menu.bounds("MenuUninstall").y &&
+              menu.bounds("MenuUninstall").y < menu.bounds("MenuQuit").y,
+          "An installed copy offers Uninstall, just above Quit");
+    check(click("MenuUninstall").first == Choice::Uninstall, "Uninstall asks the host to confirm");
+    installed.confirm_uninstall = true;
+    frame = open(installed);
+    check(contains(frame.commands, "Remove BarTab? Settings are kept.") && contains(frame.commands, "Cancel") &&
+              menu.bounds("MenuSettings").width == 0 && menu.bounds("MenuQuit").width == 0,
+          "The confirmation shows only the question and its answers");
+    check(click("MenuUninstallQuestion").first == Choice::None && !menu.frame(live, neutral(), 600, 600).close,
+          "The question itself is inert");
+    open(installed);
+    check(click("MenuConfirmUninstall").first == Choice::ConfirmUninstall, "Uninstall in the confirmation goes ahead");
+    open(installed);
+    const auto cancel = click("MenuCancel");
+    check(cancel.first == Choice::None && cancel.second, "Cancel only closes the confirmation");
 
     model.startup_available = false;
     model.debug_label = "Mock providers...";
