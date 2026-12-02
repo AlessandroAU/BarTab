@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 
 with tempfile.TemporaryDirectory(prefix="bartab-report-") as temp:
     process = subprocess.Popen(
-        [sys.argv[1], "-listen", "127.0.0.1:0", "-interface", "127.0.0.1"],
+        [sys.argv[1], "-listen", "127.0.0.1:0", "-interface", "127.0.0.1", "-no-browser"],
         stderr=subprocess.PIPE, text=True,
         env=dict(os.environ, BARTAB_DASHBOARD_HISTORY=str(Path(temp) / "history.sqlite3")),
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)

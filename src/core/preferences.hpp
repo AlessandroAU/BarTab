@@ -87,7 +87,7 @@ struct Preferences {
     // Ask GitHub once a day whether a newer release exists, and offer it.
     bool check_updates{true};
     // Download and install a newer release without asking, restarting BarTab.
-    bool install_updates{false};
+    bool install_updates{true};
     bool usage_api{true};
     bool record_history{true};
     bool operator==(const Preferences& other) const {

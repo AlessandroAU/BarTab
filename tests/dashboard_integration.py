@@ -44,7 +44,7 @@ def run(root, children):
             client.sendall((json.dumps(packet, separators=(",", ":")) + "\n").encode())
 
     dashboard_env = dict(os.environ, BARTAB_DASHBOARD_HISTORY=str(root / "mirror.db"))
-    dashboard_cmd = [dashboard, "-listen", "127.0.0.1:0", "-interface", "127.0.0.1"]
+    dashboard_cmd = [dashboard, "-listen", "127.0.0.1:0", "-interface", "127.0.0.1", "-no-browser"]
     now = int(time.time())
     user = str(os.getuid())
     for i in range(2):

@@ -99,7 +99,7 @@ BarTab used to be called UsageTracker. If you had that installed, the first time
 
 BarTab asks your installed CLIs for their usage numbers, and they fetch those from their own services using your existing sign-in. BarTab doesn't read or store your credentials, and it only keeps the numbers in memory.
 
-The Usage API shares the current readings on your LAN while enabled. BarTab also checks for software updates. Once a day it asks GitHub for the latest BarTab release; the request carries nothing but BarTab's version. When there's a newer one you get a notification and an **Update to version ...** entry in the right-click menu. Installing downloads the new executable from the GitHub release, checks its signature, swaps it in and restarts BarTab. If you'd rather it did that on its own, switch on **Install updates automatically** in General settings; to stop scheduled update checks, switch off **Check for updates**.
+The Usage API shares the current readings on your LAN while enabled. BarTab also checks for software updates. Once a day it asks GitHub for the latest BarTab release; the request carries nothing but BarTab's version. When there's a newer one you get a notification and an **Update to version ...** entry in the right-click menu. Installing downloads the new executable from the GitHub release, checks its signature, swaps it in and restarts BarTab. **Check for updates** and **Install updates automatically** are on by default. You can switch either off in General settings; existing saved choices are respected.
 
 ## Limitations
 

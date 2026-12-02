@@ -101,7 +101,7 @@ jobs:
         run: |
           package=BarTab-linux-x64
           mkdir "$package"
-          cp -r bin/BarTab bin/licenses "$package"
+          cp -r bin/BarTab bin/BarTabDashboard bin/licenses "$package"
           tar -czf "$package.tar.gz" "$package"
           # The bare executable is what the app's self-update downloads; it
           # restores the executable bit itself.
@@ -142,7 +142,7 @@ jobs:
         working-directory: assets
         run: |
           mkdir BarTab-windows-x64
-          mv BarTab.exe licenses BarTab-windows-x64/
+          mv BarTab.exe BarTabDashboard.exe licenses BarTab-windows-x64/
           python3 -m zipfile -c BarTab-windows-x64.zip BarTab-windows-x64
           # The updater needs the bare executable as a separate release asset.
           cp BarTab-windows-x64/BarTab.exe BarTab-windows-x64.exe

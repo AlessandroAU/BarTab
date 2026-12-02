@@ -6,8 +6,16 @@
 #include <csignal>
 #include <future>
 #include <iostream>
+#include <thread>
 #ifdef _WIN32
 #include "windows/platform.hpp"
+#include <windows.h>
+#include <shellapi.h>
+#else
+#include <cerrno>
+#include <spawn.h>
+#include <sys/wait.h>
+extern char** environ;
 #endif
 
 namespace {
@@ -18,17 +26,42 @@ static_assert(std::atomic<bool>::is_always_lock_free);
 void stop(int) {
     stopping = true;
 }
+void open_browser(const std::string& url) {
+#ifdef _WIN32
+    const auto wide = usage::windows::widen(url);
+    if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr,
+                                               SW_SHOWNORMAL)) <= 32)
+        std::cerr << "Could not open the browser. Open " << url << " manually.\n";
+#else
+    // Pass the URL as one argument, never through a shell.
+    char* args[] = {const_cast<char*>("xdg-open"), const_cast<char*>(url.c_str()), nullptr};
+    pid_t child{};
+    if (posix_spawnp(&child, args[0], nullptr, nullptr, args, environ) != 0) {
+        std::cerr << "Could not open the browser. Open " << url << " manually.\n";
+        return;
+    }
+    std::thread([child] {
+        int status{};
+        while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+    }).detach();
+#endif
+}
 
 int run(const std::vector<std::string>& args) {
     std::string interface, listen = "0.0.0.0:8788";
+    bool browser = true;
     for (size_t i = 0; i < args.size(); ++i) {
         auto arg = args[i];
         if (arg.rfind("--", 0) == 0)
             arg.erase(0, 1);
         if (arg == "-h" || arg == "-help") {
-            std::cout << "BarTabDashboard [-listen IP:port] [-interface name-or-IP]\n"
-                         "Defaults: serve on 0.0.0.0:8788 and discover on all active interfaces.\n";
+            std::cout << "BarTabDashboard [-listen IP:port] [-interface name-or-IP] [-no-browser]\n"
+                         "Defaults: serve on 0.0.0.0:8788, discover on all active interfaces, and open the browser.\n";
             return 0;
+        }
+        if (arg == "-no-browser") {
+            browser = false;
+            continue;
         }
         auto split = arg.find('=');
         auto key = arg.substr(0, split);
@@ -124,7 +157,8 @@ int run(const std::vector<std::string>& args) {
                    : host == "::"                ? "[::1]"
                    : host.find(':') != host.npos ? "[" + host + "]"
                                                  : host;
-    std::cerr << "BarTab dashboard: http://" << display << ':' << port << "/ (listening on " << host << ")\n";
+    const auto url = "http://" + std::string(display) + ':' + std::to_string(port) + '/';
+    std::cerr << "BarTab dashboard: " << url << " (listening on " << host << ")\n";
     auto server = std::async(std::launch::async, [&] {
         auto ok = http.listen_after_bind();
         stopping = true;
@@ -133,6 +167,9 @@ int run(const std::vector<std::string>& args) {
     std::vector<std::future<void>> workers;
     std::exception_ptr failure;
     try {
+        http.wait_until_ready();
+        if (browser && http.is_running())
+            open_browser(url);
         for (unsigned i = 0; i < 4; ++i)
             workers.push_back(std::async(std::launch::async, [&] { fleet.poll_agents(stopping); }));
         while (!stopping) {

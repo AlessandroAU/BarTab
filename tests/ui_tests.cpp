@@ -907,6 +907,9 @@ int main() {
             check(updates.bounds("CheckUpdates").height > 0 && updates.bounds("InstallUpdates").height > 0,
                   "An enabled updater exposes both update preferences");
             check(click_in(updates, live, "UpdateAction").check_updates, "Check now requests an update check");
+            check(updates.preferences().install_updates, "Automatic installation defaults on");
+            click_in(updates, live, "InstallUpdates");
+            check(!updates.preferences().install_updates, "Automatic installation can be disabled");
             click_in(updates, live, "InstallUpdates");
             check(updates.preferences().install_updates, "Automatic installation can be enabled");
             click_in(updates, live, "CheckUpdates");

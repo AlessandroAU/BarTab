@@ -71,6 +71,7 @@ int main() {
         check(read_settings({}) == Preferences{}, "Empty load path uses defaults");
         check(!write_settings({}, {}), "Empty save path fails");
         Preferences saved;
+        check(saved.check_updates && saved.install_updates, "Updates check and install by default");
         saved.appearance = {180, 120, 270, 73, 5, 37, false, false};
         saved.appearance.twelve_hour_time = true;
         saved.appearance.bold_taskbar = true;
@@ -87,7 +88,7 @@ int main() {
         saved.codex_interval = 45;
         saved.claude_interval = 120;
         saved.check_updates = false;
-        saved.install_updates = true;
+        saved.install_updates = false;
         saved.usage_api = false;
         saved.record_history = false;
         check(write_settings(path, saved), "Save creates parent directories");
@@ -129,6 +130,7 @@ int main() {
               "Malformed numbers produce a valid preference");
         check(loaded.codex_enabled,
               "Missing keys retain defaults");
+        check(loaded.check_updates && loaded.install_updates, "Missing update settings default on");
         const auto legacy = temporary.path / "legacy.ini";
         {
             std::ofstream file(legacy);
